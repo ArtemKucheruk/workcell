@@ -309,13 +309,17 @@ def ctx(project):
     add_verdict(r1, "ux", "PASS", "")
     add_verdict(r1, "code", "PASS", "Tests cover it.\n")
     add_comment(task, r1, "security", "Use request.client.host.", "app/limits.py", 31, "new")
+    sql("UPDATE tasks SET branch = 'factory/12-x' WHERE id = ?", (task,))  # 127: a factory task's pair
     return task, r1, add_round(task, 2)
+
+
+WHERE = f"Worktree: {WORKTREE}\nBranch: factory/12-x\n"  # 127 AC1, AC3: in every view of ctx
 
 
 def round_1(task):
     return f"""# #{task} Rate-limit login endpoint
 Status: in_progress · agent_review
-
+{WHERE}
 ## Description
 Max 5 failed logins/min per IP.
 
@@ -379,7 +383,7 @@ def test_context_decisions(client, ctx):  # AC24
 
 
 def test_context_fresh_task(client, project):  # AC25
-    task = add_task(project, "backlog", None, title="x")
+    task = add_task(project, "backlog", None, title="x", worktree=None)
     assert context(client, task).text == f"# #{task} x\nStatus: backlog\n\n## Description\n\n## Spec\n_No spec yet._\n"
 
 
@@ -392,7 +396,8 @@ def test_context_feedback(client, ctx):  # AC26
     add_comment(task, r2, "me", "Also log it.")
     add_comment(task, r2, "security", "x")
     text = context(client, task, "?feedback=1").text
-    assert text.startswith(f"# #{task} Rate-limit login endpoint\nStatus: in_progress · rework\n\n## Description\n")
+    assert text.startswith(f"# #{task} Rate-limit login endpoint\nStatus: in_progress · rework\n{WHERE}\n"
+                           "## Description\n")
     assert text.endswith(
         "## Spec\n- 6th failed login within 60s → 429\n\n## Feedback on round 2\n"
         "Make the limit configurable via settings.\n\n## Comments\n\n### me on app/limits.py:12 (old)\n"
@@ -417,6 +422,33 @@ def test_context_errors(client, ctx, no_rounds):  # AC28
     assert context(client, 999).status_code == 404
     r = context(client, task, "?round=1&feedback=1")
     assert (r.status_code, r.json()) == (422, {"detail": "give round or feedback, not both"})
+
+
+def test_context_worktree_lines(client, project, ctx):  # 127 AC1: after Status, and after Module when there is one
+    task = ctx[0]
+    mid = sql("INSERT INTO modules (project_id, name, description_md, created_at) VALUES (?, 'backend', '', ?)"
+              " RETURNING id", (project, OLD))[0][0]
+    sql("UPDATE tasks SET module_id = ? WHERE id = ?", (mid, task))
+    assert context(client, task).text.startswith(
+        f"# #{task} Rate-limit login endpoint\nStatus: in_progress · agent_review\nModule: backend\n{WHERE}\n## Description\n")
+
+
+def test_context_no_worktree_lines(client, project, ctx):  # 127 AC2: a /factory-submit task's header is unchanged
+    task, _, r2 = ctx
+    sql("UPDATE tasks SET branch = NULL, worktree_path = NULL WHERE id = ?", (task,))
+    add_decision(task, r2, "me", "CHANGES_REQUESTED", "Make it configurable.")
+    for query in ("", "?round=1", "?feedback=1"):
+        text = context(client, task, query).text
+        assert text.startswith(f"# #{task} Rate-limit login endpoint\nStatus: in_progress · agent_review\n\n"), query
+        assert "Worktree:" not in text and "Branch:" not in text, query
+
+
+def test_context_worktree_lines_every_view(client, ctx):  # 127 AC3: --round and --feedback share the header
+    task, _, r2 = ctx
+    add_decision(task, r2, "me", "CHANGES_REQUESTED", "Make it configurable.")
+    for query in ("", "?round=1", "?round=latest", "?feedback=1"):
+        assert context(client, task, query).text.startswith(
+            f"# #{task} Rate-limit login endpoint\nStatus: in_progress · agent_review\n{WHERE}\n"), query
 
 
 # --- 033: the project context atop the full view -------------------------------------
