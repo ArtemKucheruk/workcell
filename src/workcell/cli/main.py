@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from .commands import service
+from .commands import service, workflows
 from .commands.agent import DECISIONS, REVIEWERS, STAGES, comment, decide, round_status, show, spec, stage, verdict
 from .commands.projects import connect, context, context_set, import_factory
 from .commands.review import approve, rework
@@ -89,6 +89,34 @@ def add_service(commands):
     p.set_defaults(func=service.logs)
 
 
+def add_workflow(commands):
+    """121 AC1: `fctl workflow <sub>`, both kinds (Q1); the group has no func, so fctl.md has one section per sub."""
+    p = commands.add_parser("workflow", help="list, show, add, edit, and delete this repo's workflows and automations")
+    subs = p.add_subparsers(dest="workflow_command", required=True)
+    p = subs.add_parser("list", help="this repo's workflows and automations: id, kind, name, nodes, updated")
+    p.set_defaults(func=workflows.workflow_list)
+    p = subs.add_parser("templates", help="the templates a new workflow or automation can start from")
+    p.set_defaults(func=workflows.workflow_templates)
+    p = subs.add_parser("show", help="print a workflow or automation, its graph included, as JSON")
+    p.add_argument("id", type=int, help="the workflow or automation, its id in fctl workflow list")
+    p.set_defaults(func=workflows.workflow_show)
+    p = subs.add_parser("add", help="add a workflow or automation to the current repo's project")
+    p.add_argument("name", help='its name, e.g. "Nightly"')
+    p.add_argument("--kind", choices=("workflow", "automation"), help="which kind (default: workflow)")
+    p.add_argument("--template", metavar="KEY", help="the template to start from, e.g. bug-fix (default: standard)")
+    p.set_defaults(func=workflows.workflow_add)
+    p = subs.add_parser("set", help="rename a workflow or automation, and/or replace its graph (stdin)")
+    p.add_argument("id", type=int, help="the workflow or automation")
+    p.add_argument("--name", help="its new name")
+    p.add_argument("--graph", choices=("-",), help='"-": read the graph as JSON from stdin (a fctl workflow show'
+                                                   " output works as it is)")
+    p.set_defaults(func=workflows.workflow_set, usage_error=p.error)
+    p = subs.add_parser("delete", help="delete a workflow or automation's design from the app")
+    p.add_argument("id", type=int, help="the workflow or automation")
+    p.add_argument("--yes", action="store_true", help="don't ask first; needed off a terminal")
+    p.set_defaults(func=workflows.workflow_delete)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Every command and its flags. 029 Q11: tests/test_fctl_md.py walks it against fctl.md."""
     parser = argparse.ArgumentParser(prog="fctl", description="Workcell CLI.")
@@ -161,6 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--account", metavar="ID|EMAIL",
                    help="the Claude account to run in, by id or email (default: Auto)")
     p.set_defaults(func=automation_run)
+    add_workflow(commands)
     p = commands.add_parser("submit", help="send this tree's changes for review, as a new task or a round")
     p.add_argument("id", nargs="?", type=int, help="the task to add a round to (stdin: build notes)")
     p.add_argument("--new", action="store_true", help="create a task straight in Review (stdin: description)")

@@ -40,6 +40,12 @@ Each command's full reference (flags, stdin, output, exit codes, an example) is 
 | `fctl task delete <id> [--yes]` | me | `DELETE /api/tasks/{id}` (after `GET /api/tasks/{id}` for the title) |
 | `fctl run <id> [--account <id\|email>]` / `fctl run next` | me | `POST /api/tasks/{id}/run` (`{"account_id"}` with `--account`, else Auto), `/api/projects/{id}/run-next` (always Auto) |
 | `fctl automation run <id> [--account <id\|email>]` | me | `POST /api/factories/{id}/run` (`{"account_id"}` with `--account`, else Auto): the automation's `/<slug>`, headless in a fresh worktree, no task (102) |
+| `fctl workflow list` | me, a session | `GET /api/projects/{id}/factories` (121) |
+| `fctl workflow templates` | me, a session | `GET /api/factory-templates` (121) |
+| `fctl workflow show <id>` | me, a session | `GET /api/factories/{id}` (121) |
+| `fctl workflow add "name" [--kind workflow\|automation] [--template KEY]` | me, a session | `POST /api/projects/{id}/factories` (121) |
+| `fctl workflow set <id> [--name N] [--graph -]` | me, a session | `PUT /api/factories/{id}`; stdin: the graph JSON (121) |
+| `fctl workflow delete <id> [--yes]` | me | `DELETE /api/factories/{id}` (after `GET /api/factories/{id}` for the name) (121) |
 | `fctl rework <id> "note"` | me | `POST /api/tasks/{id}/request-changes` |
 | `fctl approve <id>` | me | `POST /api/tasks/{id}/approve` |
 | `fctl submit --new --title T` (stdin: description) | `/factory-submit` | `POST /api/projects/{id}/tasks` with `submit` |

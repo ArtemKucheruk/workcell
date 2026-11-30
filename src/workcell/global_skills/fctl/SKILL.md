@@ -1,6 +1,6 @@
 ---
 name: fctl
-description: How to work with Workcell through its fctl CLI. Use whenever the user mentions fctl, Workcell, the factory, the board, the backlog, a factory task or run (e.g. "#12", "run 12", "what's in review"), or asks to connect a repo, add/list/inspect tasks, start or follow a run, read a round's diff or verdicts, approve or request changes, block/unblock tasks, set project context, export/import a task, or run the app (fctl serve, fctl service).
+description: How to work with Workcell through its fctl CLI. Use whenever the user mentions fctl, Workcell, the factory, the board, the backlog, a factory task or run (e.g. "#12", "run 12", "what's in review"), or asks to connect a repo, add/list/inspect tasks, start or follow a run, read a round's diff or verdicts, approve or request changes, block/unblock tasks, set project context, export/import a task, list, create, edit, rename, or delete workflows and automations (the Workflows page), or run the app (fctl serve, fctl service).
 ---
 
 # fctl: working with Workcell
@@ -17,7 +17,9 @@ the command line for it: most commands are a small HTTP client of the backend at
 
 1. **Read and write factory state only through `fctl`.** Never write `factory/board.json` or
    `factory/backlog.md` to add work, never open `factory.db`, never send writes to the API with
-   curl. The only exception: read-only `GET`s for listing, below, since `fctl` has no list command.
+   curl. Workflows and automations (the Workflows page's designs) are written only through
+   `fctl workflow`, never curl. The only exception: read-only `GET`s for listing tasks, below,
+   since `fctl` has no task list command.
 2. **The user's decisions stay the user's.** `fctl run` (spends their Claude usage),
    `fctl approve`, and `fctl rework` (their review verdicts): run them when the user asks for
    that action, not on your own initiative. Same for the git commands `fctl approve` prints.
@@ -217,6 +219,31 @@ fctl export 12 -o rate-limit.zip     # --transcripts adds agent transcripts: the
 fctl import rate-limit.zip           # in the target repo; re-importing updates the task it made
 ```
 
+### Workflows and automations
+
+A project's factory designs, as on its Workflows page: a **workflow** runs on tasks, an
+**automation** works on the repo with no task. Ids are global; `list` and `add` need the repo.
+
+```sh
+fctl workflow list                       # #7 workflow default · 10 nodes · updated 2026-10-21T09:30:00Z
+fctl workflow templates                  # standard (workflow) Standard: …; the keys --template takes
+fctl workflow add "Nightly" --kind automation --template security-audit
+# Added automation #9 Nightly to api-server → …/projects/3/factories/9
+fctl workflow set 7 --name "Nightly build"   # rename → Saved #7 Nightly build (workflow, 10 nodes)
+```
+
+Edit a graph: `show` it, write the edited JSON with the Write tool to `.fctl/graph.json` (a whole
+`show` output works; its `graph` is used), then replace the graph (PUT: the whole graph, not a patch):
+
+```sh
+fctl workflow show 7                               # the factory as JSON: id, name, kind, graph, …
+fctl workflow set 7 --graph - < .fctl/graph.json   # → Saved #7 default (workflow, 11 nodes)
+```
+
+A `422` names what's wrong with the graph (`graph needs exactly one start node, not 0`); fix it and
+send it again. `fctl workflow delete <id> --yes` runs only on the user's explicit ask: it removes
+the design from the app (an automation's schedule too); its runs and repo files stay.
+
 ### Run the app
 
 Operator commands; use them when the user asks.
@@ -249,6 +276,11 @@ With Docker (`docker compose up`), the backend is already on `127.0.0.1:4545`; d
 | `fctl rework <id> "note"` / `fctl approve <id>` | | task must be in `review` |
 | `fctl submit --new --title T` / `fctl submit <id>` | description / build notes | diffs the current tree |
 | `fctl export <id> [-o FILE] [--transcripts]` / `fctl import FILE` | | import needs the repo |
+| `fctl workflow list` / `fctl workflow templates` | | list needs the repo |
+| `fctl workflow show <id>` | | the factory as JSON |
+| `fctl workflow add "name" [--kind workflow\|automation] [--template KEY]` | | needs the repo |
+| `fctl workflow set <id> [--name N] [--graph -]` | with `--graph -`: graph JSON | replaces the graph |
+| `fctl workflow delete <id> [--yes]` | | only on the user's explicit ask |
 | `fctl import-factory [--job ID]` | | imports a legacy file-based `factory/` |
 | `fctl spec <id>` | spec | factory agents (spec-writer) |
 | `fctl verdict <id> security\|ux\|ui\|code PASS\|CHANGES` | findings | factory agents (reviewers) |
@@ -270,6 +302,7 @@ when the app refused; most name the fix. Exit `2` is a usage error. Don't retry 
 | `404 no project at <path>; in that repo, run fctl connect --workspace <name>, or if the checkout moved, change the path on the project's Settings page` | Connect the repo first, or after a move change the path in Settings. |
 | `not inside a git repository: <cwd>` | `cd` into the repo. |
 | `404 Not Found` | Unknown task id. |
+| `404 Factory #99 not found` | Unknown workflow or automation id; `fctl workflow list`. |
 | `409 run #41 is already running on #12; …` | Wait, or the user stops it in the app. |
 | `409 2 runs active (…); the limit is 2. …` | The global run cap is full; wait or stop one. |
 | `409 #15 is blocked by #12, #14; …` | Finish those, or `fctl task unblock`. |

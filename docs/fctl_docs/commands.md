@@ -312,6 +312,81 @@ no board task. `POST /api/factories/{id}/run`. Works anywhere.
   `409 automation <name> isn't committed on main: …`, and [fctl run](#fctl-run)'s worktree, account,
   and run-cap refusals.
 
+### fctl workflow list
+
+```
+fctl workflow list
+```
+
+The current repo's workflows and automations (the Workflows page), by name. `GET /api/projects/{id}/factories`
+after the project lookup. Needs the repo.
+
+- Output: `#7 workflow default · 10 nodes · updated 2026-10-21T09:30:00Z`, one per line; none →
+  `No workflows or automations in api`
+- Errors: `not inside a git repository: <cwd>`, `404 no project at <path>; …`.
+
+### fctl workflow templates
+
+```
+fctl workflow templates
+```
+
+The templates `add --template` takes. `GET /api/factory-templates`. Works anywhere.
+
+- Output: `standard (workflow) Standard: Spec, build, then security, UX, UI, …`, one per line
+
+### fctl workflow show
+
+```
+fctl workflow show <id>
+```
+
+The factory as JSON (`id`, `project_id`, `name`, `kind`, `graph`, `created_at`, `updated_at`), indented.
+`GET /api/factories/{id}`. Works anywhere. Its output goes back into `fctl workflow set <id> --graph -` as it is.
+
+- Errors: `404 Factory #99 not found`.
+
+### fctl workflow add
+
+```
+fctl workflow add "name" [--kind workflow|automation] [--template KEY]
+```
+
+A new workflow (default) or automation in the current repo's project, from a template (default `standard`).
+`POST /api/projects/{id}/factories` with only the keys given. Needs the repo.
+
+- Output: `Added workflow #9 Nightly to api → http://127.0.0.1:4545/projects/3/factories/9`
+- Errors: `409 factory Nightly already exists`, `422 name must not be blank`,
+  `422 unknown template nightly: use standard, bug-fix, …`; a `--kind` other than the two is a usage error (exit 2).
+
+### fctl workflow set
+
+```
+fctl workflow set <id> [--name N] [--graph -]
+```
+
+Renames, and/or replaces the whole graph with stdin's JSON (a bare `{"nodes", "edges"}` graph, or a whole
+`show` output, whose `graph` is used). `PUT /api/factories/{id}` with only the keys given. Works anywhere.
+
+- Output: `Saved #7 Nightly (workflow, 10 nodes)`
+- Errors: neither flag, or `--graph` other than `-` → usage error (exit 2);
+  `graph is empty; pipe the JSON on stdin with --graph -`, `graph is not a JSON object: <reason>` (nothing sent);
+  `404 Factory #99 not found`, `409 factory Nightly already exists`,
+  `422 graph needs exactly one start node, not 0` or FastAPI's list detail as JSON.
+
+### fctl workflow delete
+
+```
+fctl workflow delete <id> [--yes]
+```
+
+Deletes the design from the app after a `Delete? [y/N]` prompt (`--yes` skips it; needed off a terminal).
+`GET /api/factories/{id}` for its name, then `DELETE /api/factories/{id}`. An automation's schedule goes with it;
+its runs and the repo's files stay. Works anywhere. Only on the user's explicit ask.
+
+- Output: `Deleted workflow #7 Nightly`
+- Errors: `not a terminal; pass --yes to delete #7 without asking`, `not deleted`, `404 Factory #99 not found`.
+
 ### fctl run
 
 ```
