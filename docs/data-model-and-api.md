@@ -375,7 +375,17 @@ POST /api/projects/12/plane/sync                                  (109: Settings
 POST /api/projects/connect                                        (fctl connect)
 → {"path":"/path/to/code/api-server","workspace":"personal","name":"api-server",
    "remote_url":"git@github.com:artem/api-server.git","default_branch":"main","test_cmd":"pytest -q"}
-← 200 {"id":3,"created":true,"url":"http://127.0.0.1:4545/projects/3"}
+← 200 {"id":3,"created":true,"url":"http://127.0.0.1:4545/projects/3",
+       "context":{"item_id":7,"task_id":null,"reason":null}}
+  # 126: a new project (created true) gets <path>/CLAUDE.md as a top-level context card, read on the backend
+  #   by Add from path's rules (.md, UTF-8, 16 KB; source_path set, so Reload from path works). Missing, or not
+  #   taken → a Backlog task "Finish setting up project context" (event actor app) asking for a CLAUDE.md:
+  #   "context":{"item_id":null,"task_id":12,"reason":null}, with reason Add from path's detail when the file
+  #   was refused, e.g. "/path/to/code/api-server/CLAUDE.md: card over 16 KB" or "…: not UTF-8".
+  #   A CLAUDE.md symlink is followed only inside the repo; one whose target is outside is never read
+  #   ("…/CLAUDE.md: links outside the repo"), since the repo's author, not the user, picked it.
+  #   The project and its card or task commit together; nothing is written to the repo.
+  # a reconnect (created false) updates the project and adds neither: "context":null
 
 GET  /api/projects?path=/path/to/code/api-server             (fctl resolves cwd → project)
 ← 200 {"id":3,"name":"api-server","default_branch":"main","factory":"ready"}   # none|uncommitted|legacy|ready

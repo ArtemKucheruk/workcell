@@ -16,6 +16,7 @@ from workcell.lib.transcript import folder_name
 from .test_transcripts import assistant, jsonl, line, spawn, user
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 ROOT = Path(__file__).resolve().parents[2]
 T = ["2026-10-17T10:00:00Z", "2026-10-17T11:00:00Z", "2026-10-17T12:00:00Z", "2026-10-17T13:00:00Z"]
 PATCH = (

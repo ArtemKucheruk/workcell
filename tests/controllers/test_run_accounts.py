@@ -22,6 +22,8 @@ from workcell.lib.transcript import folder_name
 from workcell.repositories.usage import UsageRepo
 from workcell.server.deps import get_claude, transaction
 
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
+
 
 class ByDir(SubprocessClaude):
     """`claude auth status` answers claude.ai only for the config dirs in `logged_in`; `checked` lists each call's

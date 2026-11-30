@@ -2,31 +2,92 @@
 (docs/data-model-and-api.md §6.1)."""
 
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from .. import config
 from ..adapters.git import Git
+from ..domain.enums import Status
 from ..domain.errors import Conflict, Invalid, NotFound, TooLarge
-from ..dto.projects import ConnectBody, ConnectOut, ContextOut, ProjectOut, ProjectPatch, ProjectPatched
+from ..dto.projects import (ConnectBody, ConnectContext, ConnectOut, ContextOut, ProjectOut, ProjectPatch,
+                            ProjectPatched)
+from ..lib.context_file import derive
 from ..lib.markdown import render
+from ..repositories.context_items import ContextItemsRepo
 from ..repositories.projects import ProjectsRepo
 from ..repositories.runs import RunsRepo
 from ..repositories.tasks import TasksRepo
 from ..repositories.workspaces import WorkspacesRepo
+from .context_items import os_errors, read_text
 from .factory import factory_state
 
+SETUP_TITLE = "Finish setting up project context"
+SETUP_TASK = """## Goal
+Give this project's agents the context they need: write a `CLAUDE.md` at the repo root.
 
-def connect(workspaces: WorkspacesRepo, projects: ProjectsRepo, body: ConnectBody, base_url: str) -> ConnectOut:
-    """`body` already checked and stripped by the controller. 002 Q4: path is the key."""
+## What it covers
+- The stack: languages, frameworks, and the main libraries.
+- The test command: the one command that runs the whole suite.
+- The layout: the top-level folders and what lives in each.
+- The conventions: naming, style, tests, and anything else a change should follow.
+
+## After it's merged
+The user adds it on the project's Context page with **Add from path** (`{path}`), or pastes it into the
+pinned "Stack and conventions" card.
+"""
+
+
+def claude_md(root: str) -> tuple[Path, str | None, str | None]:
+    """126 AC1, AC4, AC5: (the path, its text if Add from path would take it, why not if it wouldn't); both None
+    when there's no regular file. Q6: the reason is Add from path's detail, unchanged. Q3, round 1 security: a
+    symlink is followed only while its target stays inside the repo. Unlike Add from path, the repo's author picks
+    the target here, so a link to e.g. ~/.aws/credentials is refused instead of becoming a card."""
+    path = Path(root) / "CLAUDE.md"
+    try:
+        with os_errors(path):
+            if not path.is_file():  # missing, a folder, or a FIFO/socket/device, never opened
+                return path, None, None
+            if not path.resolve().is_relative_to(Path(root).resolve()):
+                return path, None, f"{path}: links outside the repo"
+            return path, read_text(path), None
+    except (Invalid, TooLarge) as e:
+        return path, None, e.detail
+
+
+def setup_context(items: ContextItemsRepo, tasks: TasksRepo, project_id: int, path: Path, text: str | None,
+                  reason: str | None, now: str) -> ConnectContext:
+    """126: the CLAUDE.md card, or the Backlog setup task. Q2: its event's actor is `app`, as the issue sync's."""
+    if text is not None:
+        # ponytail (Q4): no check_total; a new project has no cards, and one card is at most 16 KB of the 64 KB
+        item_id = items.add(project_id, None, "item", *derive(text, path.name), text, str(path))
+        return ConnectContext(item_id=item_id, task_id=None, reason=None)
+    description = SETUP_TASK.format(path=path)
+    if reason:  # Q5
+        description += f"\nCLAUDE.md exists but wasn't taken: {reason}\n"
+    task_id = tasks.add(project_id, SETUP_TITLE, description, Status.BACKLOG, None,
+                        tasks.bottom_position(project_id, Status.BACKLOG), now)
+    tasks.add_event(task_id, "app", None, Status.BACKLOG, None, now)
+    return ConnectContext(item_id=None, task_id=task_id, reason=reason)
+
+
+def connect(workspaces: WorkspacesRepo, projects: ProjectsRepo, items: ContextItemsRepo, tasks: TasksRepo,
+            body: ConnectBody, base_url: str) -> ConnectOut:
+    """`body` already checked and stripped by the controller. 002 Q4: path is the key. 126 AC11: CLAUDE.md is
+    read before the write lock and nothing is written to the repo; the project and its card or setup task commit
+    together. AC6: a reconnect adds neither."""
+    path, text, reason = claude_md(body.path)
+    now = tasks.lock()
     workspace_id = workspaces.get_or_create(body.workspace)
     found = projects.by_path(body.path)
+    context = None
     if found:
         project_id = found["id"]
         projects.update(project_id, workspace_id, body.name, body.remote_url, body.default_branch, body.test_cmd)
     else:
         project_id = projects.add(workspace_id, body.name, body.path, body.remote_url, body.default_branch,
                                   body.test_cmd)
-    return ConnectOut(id=project_id, created=found is None, url=f"{base_url}projects/{project_id}")
+        context = setup_context(items, tasks, project_id, path, text, reason, now)
+    return ConnectOut(id=project_id, created=found is None, url=f"{base_url}projects/{project_id}", context=context)
 
 
 def find_project(projects: ProjectsRepo, git: Git, path: str) -> ProjectOut:
