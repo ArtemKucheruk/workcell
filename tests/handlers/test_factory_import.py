@@ -16,6 +16,7 @@ from workcell.lib.transcript import folder_name
 from .test_transcripts import assistant, jsonl, line, spawn, user
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 ROOT = Path(__file__).resolve().parents[2]
 T = ["2026-10-17T10:00:00Z", "2026-10-17T11:00:00Z", "2026-10-17T12:00:00Z", "2026-10-17T13:00:00Z"]
 PATCH = (
@@ -535,6 +536,18 @@ def test_board_and_backlog(client, repo, project):  # BE9
     assert (a["title"], a["status"], a["stage"], a["description_md"]) == (
         "Job 101-alpha", "review", "human_review", "Build 101-alpha")
     assert [e[0] for e in events("101-alpha")] == ["orchestrator", "orchestrator"]
+    assert counts()["tasks"] == 2
+
+
+def test_backlog_deleted_line_stays_deleted(client, repo, project):  # 130 AC8
+    backlog(repo)
+    ok(client, project)
+    gone = task("102-beta")["id"]
+    assert client.delete(f"/api/tasks/{gone}", headers=H).status_code == 204
+    again = ok(client, project)
+    assert [j["job"] for j in again] == ["101-alpha", "103-gamma"]  # no entry with a null task_id
+    assert all(j["task_id"] is not None for j in again)
+    assert rows("SELECT id FROM tasks WHERE import_key = 'factory:102-beta'") == []
     assert counts()["tasks"] == 2
 
 

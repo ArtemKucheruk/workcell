@@ -53,6 +53,13 @@ CREATE TABLE tasks (
   module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL);  -- 112: its module, one of its project's; NULL =
                                           --   none, the default. db.init() adds it (ALTER) to old databases
 
+CREATE TABLE ignored_imports (            -- 130: import_keys of deleted tasks; Plane, GitHub, and factory/backlog.md
+                                          --   sync (the shared upsert) write nothing for one with no task and count
+                                          --   it as skipped. Bundle import ignores it. IF NOT EXISTS covers old DBs
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,  -- the deleted task's project
+  import_key TEXT NOT NULL UNIQUE,        -- its tasks.import_key; deleting a task with it again moves the row
+  deleted_at TEXT NOT NULL);
+
 CREATE TABLE modules (                    -- 112: a project's units of work (§6.1), e.g. frontend, on the Modules page
   id INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -340,7 +347,7 @@ POST /api/projects/12/github-issues/sync                          (108: Settings
   #   a blank line, then "GitHub issue: <url>" (only that line for an empty body). A Backlog task never started (no
   #   run, no round) gets a changed title or description rewritten (updated; no event, position kept). Started tasks
   #   and unchanged ones count as skipped. Issues no longer listed (closed, relabeled) leave their tasks alone; a
-  #   deleted task's issue comes back as a new task
+  #   deleted task's item is skipped from then on (130: its key is in ignored_imports; counted as skipped)
   # the project is read in one transaction and the tasks are written in another: no write lock while gh runs
   # 404 {"detail":"Project #99 not found"}
   # 409, before any gh call: "<path> has no origin remote; add one with git remote add origin …" · "origin isn't
@@ -361,7 +368,8 @@ POST /api/projects/12/plane/sync                                  (109: Settings
   # items whose state's group is backlog or unstarted are imported in ascending sequence_id (started, completed,
   #   cancelled, and triage ones count toward nothing), each keyed on import_key plane:<slug>/<pid>/<item id> with
   #   108's upsert: title = name, trimmed; description_md = description_stripped right-stripped, a blank line, then
-  #   "Plane work item: <IDENT>-<sequence_id>" (only that line when it's empty); new, updated, and skipped as 108's
+  #   "Plane work item: <IDENT>-<sequence_id>" (only that line when it's empty); new, updated, and skipped as 108's;
+  #   a deleted task's item is skipped from then on (130, ignored_imports)
   # the project is read in one transaction and the tasks are written in another: no write lock during HTTP
   # 404 {"detail":"Project #99 not found"}
   # 409 "Plane sync needs the API URL, workspace slug, project ID and API key: fill them in project Settings"
@@ -375,7 +383,17 @@ POST /api/projects/12/plane/sync                                  (109: Settings
 POST /api/projects/connect                                        (fctl connect)
 → {"path":"/path/to/code/api-server","workspace":"personal","name":"api-server",
    "remote_url":"git@github.com:artem/api-server.git","default_branch":"main","test_cmd":"pytest -q"}
-← 200 {"id":3,"created":true,"url":"http://127.0.0.1:4545/projects/3"}
+← 200 {"id":3,"created":true,"url":"http://127.0.0.1:4545/projects/3",
+       "context":{"item_id":7,"task_id":null,"reason":null}}
+  # 126: a new project (created true) gets <path>/CLAUDE.md as a top-level context card, read on the backend
+  #   by Add from path's rules (.md, UTF-8, 16 KB; source_path set, so Reload from path works). Missing, or not
+  #   taken → a Backlog task "Finish setting up project context" (event actor app) asking for a CLAUDE.md:
+  #   "context":{"item_id":null,"task_id":12,"reason":null}, with reason Add from path's detail when the file
+  #   was refused, e.g. "/path/to/code/api-server/CLAUDE.md: card over 16 KB" or "…: not UTF-8".
+  #   A CLAUDE.md symlink is followed only inside the repo; one whose target is outside is never read
+  #   ("…/CLAUDE.md: links outside the repo"), since the repo's author, not the user, picked it.
+  #   The project and its card or task commit together; nothing is written to the repo.
+  # a reconnect (created false) updates the project and adds neither: "context":null
 
 GET  /api/projects?path=/path/to/code/api-server             (fctl resolves cwd → project)
 ← 200 {"id":3,"name":"api-server","default_branch":"main","factory":"ready"}   # none|uncommitted|legacy|ready
@@ -782,6 +800,8 @@ GET  /api/tasks/12/context?round=1 | ?feedback=1                  (fctl show) �
   #   group as "### <title>", a group's cards right after it as "#### <title>", each with its content_md. Blank
   #   bodies are left out; with a blank context_md and no cards there is no "## Project context"
   # 112: a task with a module gets "Module: <name>" on the line after "Status: …"; one without, no such line
+  # 127: a task with a worktree then gets "Worktree: <path>" and "Branch: <branch>", as stored, in every view
+  #   (full, ?round=, ?feedback=1); a /factory-submit task or a never-run one (both NULL) gets neither
 
 PATCH /api/tasks/12                                               (fctl spec / fctl stage / board drag)
 → {"spec_md":"## Acceptance criteria\n- 6th failed login within 60s → 429\n…"}
@@ -803,6 +823,9 @@ DELETE /api/tasks/14                                              (board Delete,
   # one transaction removes the task with its runs, rounds, round_files, verdicts, comments, decisions,
   #   events, and transcripts rows
   # on disk, the worktree, branch, run logs, and transcript copies stay
+  # 130: a task with an import_key (plane:, github:, factory:) has it recorded in ignored_imports in the same
+  #   transaction, so Plane, GitHub issues, and factory/backlog.md sync skip its item from then on. fctl import
+  #   of a bundle doesn't check it. No un-ignore
   # 409 {"detail":"run #41 active"} while the task's own run is running · 404 {"detail":"Task #99 not found"}
 
 POST /api/tasks/12/run                                            (Run, Retry, fctl run 12, fctl task retry 12)

@@ -139,6 +139,18 @@ def repo(tmp_path):
 
 
 @pytest.fixture
+def no_connect_context(monkeypatch):
+    """126: connect adds neither the CLAUDE.md card nor the setup task, for the modules written before it that
+    assert a project's exact tasks or ids (`pytestmark = pytest.mark.usefixtures("no_connect_context")`)."""
+    from workcell.handlers import projects
+
+    def no_context(items, tasks, project_id, path, text, reason, now):  # setup_context's signature
+        return None
+
+    monkeypatch.setattr(projects, "setup_context", no_context)
+
+
+@pytest.fixture
 def client():
     # base_url sets Host: 127.0.0.1:4545, which passes the Host check
     with TestClient(create_app(), base_url="http://127.0.0.1:4545") as c:

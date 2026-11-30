@@ -142,6 +142,41 @@ def test_connect_sync_refused(server, repo, monkeypatch, capsys):  # 058 BE30, Q
                                    "fctl: 422 factory/board.json isn't valid JSON\n")
 
 
+# --- 126: the Context: line -----------------------------------------------------------
+
+CARD = {"item_id": 9, "task_id": None, "reason": None}
+
+
+def test_connect_context_card_line(server, repo, monkeypatch, capsys):  # 126 AC8: before the Synced line
+    write(repo, {"factory/backlog.md": "x"})
+    server.replies = [reply(CONNECTED | {"context": CARD}), imported(skipped=0)]
+    monkeypatch.chdir(repo)
+    main(["connect", "--workspace", "personal"])
+    assert capsys.readouterr().out == (f"Connected repo (personal) → {CONNECTED['url']}\n"
+                                       "Context: added CLAUDE.md\n"
+                                       "Synced factory/: 0 new, 0 updated, 0 skipped\n")
+
+
+@pytest.mark.parametrize("reason, line", [
+    (None, "Context: no CLAUDE.md; added #12 Finish setting up project context"),
+    ("/r/CLAUDE.md: card over 16 KB",
+     "Context: CLAUDE.md not taken (/r/CLAUDE.md: card over 16 KB); added #12 Finish setting up project context"),
+])
+def test_connect_context_task_line(server, repo, monkeypatch, capsys, reason, line):  # 126 AC9
+    server.reply = (200, "application/json", json.dumps(
+        CONNECTED | {"context": {"item_id": None, "task_id": 12, "reason": reason}}).encode())
+    monkeypatch.chdir(repo)
+    main(["connect", "--workspace", "personal"])
+    assert capsys.readouterr().out == f"Connected repo (personal) → {CONNECTED['url']}\n{line}\n"
+
+
+def test_connect_existing_no_context_line(server, repo, monkeypatch, capsys):  # 126 AC10
+    server.reply = (200, "application/json", json.dumps(CONNECTED | {"created": False, "context": None}).encode())
+    monkeypatch.chdir(repo)
+    main(["connect", "--workspace", "personal"])
+    assert capsys.readouterr().out == f"Connected repo (personal) → {CONNECTED['url']}\n"
+
+
 # --- fctl context, fctl context set (033) --------------------------------------------
 
 

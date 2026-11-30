@@ -12,10 +12,19 @@ class ConnectBody(BaseModel):
     test_cmd: str | None = None
 
 
+class ConnectContext(BaseModel):
+    """126 AC7: what a new project's connect did with CLAUDE.md: a card, or a setup task, with `reason` the file
+    wasn't taken (null when it's missing)."""
+    item_id: int | None
+    task_id: int | None
+    reason: str | None
+
+
 class ConnectOut(BaseModel):
     id: int
     created: bool
     url: str
+    context: ConnectContext | None = None  # 126 AC7: null on a reconnect
 
 
 class ProjectOut(BaseModel):

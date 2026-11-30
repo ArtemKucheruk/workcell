@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   pr_url TEXT,                            -- 093: the task's GitHub PR (Create PR, or a 031 job's pr); db.init() adds it
   module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL);  -- 112: at most one module, NULL = none; db.init() adds it
 
+CREATE TABLE IF NOT EXISTS ignored_imports (  -- 130: import_keys of deleted tasks, which sync skips; IF NOT EXISTS covers old DBs
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,  -- removed with the project
+  import_key TEXT NOT NULL UNIQUE,        -- the deleted task's tasks.import_key, e.g. plane:<slug>/<pid>/<item>
+  deleted_at TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS modules (      -- 112: a project's units of work, e.g. frontend; IF NOT EXISTS covers old DBs
   id INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,  -- 112 Q2: removed with the project

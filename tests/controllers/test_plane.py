@@ -12,6 +12,7 @@ from controllers.test_reviews import task_with_rounds
 from workcell.handlers import plane as handler
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 BASE = "/api/v1/workspaces/acme/projects/p-1/"
 T = "2026-01-01T00:00:00Z"
 
@@ -118,6 +119,30 @@ def test_resync(client, project, plane):  # AC10
     assert tasks()[key(1)][0] == "Renamed"
     assert tasks()[key(3)] == before  # started: untouched
     assert tasks()[key(2)][0] == "Item 2"  # no longer listed: left alone
+
+
+def delete_item(client, n):
+    tid = sql("SELECT id FROM tasks WHERE import_key = ?", (key(n),))[0][0]
+    assert client.delete(f"/api/tasks/{tid}", headers=H).status_code == 204
+
+
+def test_deleted_task_stays_deleted(client, project, plane):  # 130 AC5
+    plane.items = [plane_item(1)]
+    synced(client, project)
+    delete_item(client, 1)
+    n = count()
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+    assert key(1) not in tasks() and count() == n
+
+
+def test_deleted_task_leaves_others(client, project, plane):  # 130 AC7
+    plane.items = [plane_item(1), plane_item(2)]
+    synced(client, project)
+    delete_item(client, 1)
+    plane.items = [plane_item(1), plane_item(2, name="Renamed"), plane_item(3)]
+    assert synced(client, project) == {"new": 1, "updated": 1, "skipped": 1}
+    found = tasks()
+    assert key(1) not in found and key(3) in found and found[key(2)][0] == "Renamed"
 
 
 def test_sync_conflict(client, project, plane):  # AC11

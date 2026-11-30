@@ -10,7 +10,7 @@ from .commands.submit import diff, submit
 from .commands.tasks import export, import_bundle, task_add, task_block, task_delete, task_ids, task_retry
 from .output import fail
 
-SKILLS = ("factory-connect", "factory-submit", "fctl")  # docs/claude-code.md §7.1, shipped in global_skills/
+SKILLS = ("factory-connect", "factory-preview", "factory-submit", "fctl")  # docs/claude-code.md §7.1, shipped in global_skills/
 
 
 def setup(args):

@@ -343,6 +343,8 @@ function NewTask({ projectId, modules, editing, setEditing, onCreated, onSaved }
   )
 }
 
+const SOURCES = { plane: 'Plane', github: 'GitHub' } // 130: a card's imported_from, as the delete dialog names it
+
 /** 048 FE8, FE9, FE11, Q8: the delete dialog's body; a refusal shows inside it, which stays open. */
 function DeleteTask({ card, onCancel, onDeleted }) {
   const [error, setError] = useState(null)
@@ -362,6 +364,8 @@ function DeleteTask({ card, onCancel, onDeleted }) {
       <p id="delete-task-text">
         This removes its runs, rounds and their files, verdicts, comments, decisions, status history, and transcript records
         from the app. Its worktree, branch, run logs, and copied transcript files stay on disk.
+        {/* 130 AC12: sync skips a deleted task's item from then on */}
+        {card.imported_from && ` It won't be imported from ${SOURCES[card.imported_from]} again.`}
       </p>
       {error && <ErrorMessage error={error} />}
       {/* Cancel first, so showModal focuses it */}

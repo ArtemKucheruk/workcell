@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from workcell import config, db
-from workcell.cli.main import main
+from workcell.cli.main import SKILLS, main
 from workcell.repositories.workspaces import WorkspacesRepo
 from workcell.server.app import create_app
 
@@ -118,13 +118,39 @@ def test_setup_writes_skills(server):  # 015 AC1
     assert not (Path(os.environ["HOME"]) / ".claude").exists()
     main(["setup"])
     assert skill("factory-connect").is_file()
+    assert skill("factory-preview").is_file()  # 127 AC4
     assert skill("factory-submit").is_file()
     assert skill("fctl").is_file()
 
 
-def test_setup_output(server, capsys):  # 015 AC2
+def test_setup_output(server, capsys):  # 015 AC2, 127 AC4: in SKILLS order, alphabetical
     main(["setup"])
-    assert capsys.readouterr().out == "".join(f"Wrote {skill(n)}\n" for n in ("factory-connect", "factory-submit", "fctl"))
+    names = ("factory-connect", "factory-preview", "factory-submit", "fctl")
+    assert SKILLS == names
+    assert capsys.readouterr().out == "".join(f"Wrote {skill(n)}\n" for n in names)
+
+
+def test_setup_preview_skill(server):  # 127 AC5, AC6
+    main(["setup"])
+    front, body = frontmatter(skill("factory-preview").read_text())
+    assert "name: factory-preview" in front.splitlines()
+    assert re.search(r"^description: \S", front, re.M)
+    for needle in ("$ARGUMENTS", "fctl show", "127.0.0.1", "4545", "3000", "FCTL_HOME", "fctl seed", "stop"):
+        assert needle in body, needle
+    assert re.search(r"never `?0\.0\.0\.0", body)
+    # AC6: the steps, in order
+    steps = ["fctl show <id>", "CLAUDE.md, README, package.json", "uv sync", "free loopback ports",
+             "FCTL_API_URL=", "fctl seed", "60 s", "Reply with the link", "/factory-preview <id> stop",
+             "No edits to tracked files"]
+    at = [body.index(s) for s in steps]
+    assert at == sorted(at)
+
+
+def test_setup_fctl_skill_points_to_preview(server):  # 127 AC7
+    main(["setup"])
+    body = skill("fctl").read_text()
+    review = body.split("### Review a task in Review", 1)[1].split("\n### ", 1)[0]
+    assert "See a task running" in review and "/factory-preview <id>" in review
 
 
 def test_setup_fctl_skill(server):  # the fctl skill: frontmatter, and the commands it teaches exist
@@ -136,6 +162,80 @@ def test_setup_fctl_skill(server):  # the fctl skill: frontmatter, and the comma
                   "approve", "submit", "export", "import", "spec", "verdict", "comment", "decide", "stage"):
         assert f"fctl {words}" in body, words
     assert "fctl task add" in body and "--description - <<'EOF'" in body
+
+
+def idea_section() -> tuple[str, str, str]:
+    """122: the fctl SKILL.md's (frontmatter, body, `### Add tasks from an idea` section)."""
+    main(["setup"])
+    front, body = frontmatter(skill("fctl").read_text())
+    section = body.split("### Add tasks from an idea", 1)[1].split("\n### ", 1)[0]
+    return front, body, section
+
+
+def test_setup_fctl_skill_add_from_idea_description(server):  # 122 AC1
+    front, _, _ = idea_section()
+    assert re.search(r"^description: .*add task", front, re.M)
+    assert "name: fctl" in front.splitlines()
+    assert len([line for line in front.splitlines() if line.startswith("description:")]) == 1
+
+
+def test_setup_fctl_skill_add_from_idea_placement(server):  # 122 AC2
+    _, body, _ = idea_section()
+    assert body.index("### Add a task") < body.index("### Add tasks from an idea") < body.index("### Dependencies")
+
+
+def test_setup_fctl_skill_add_from_idea_read(server):  # 122 AC3
+    s = idea_section()[2]
+    assert "fctl context" in s and "open tasks" in s and "Find your bearings" in s
+
+
+def test_setup_fctl_skill_add_from_idea_look(server):  # 122 AC4
+    s = idea_section()[2]
+    assert "about 10 tool calls" in s and "Grep the docs and code the idea touches" in s
+
+
+def test_setup_fctl_skill_add_from_idea_size(server):  # 122 AC5
+    s = " ".join(idea_section()[2].split())
+    for needle in ("≤8 files", "≤10 acceptance criteria", "reviewed and merged on its own", "suite green",
+                   "schema/API before UI", "a backend refusal before the page that shows it", "stays one task"):
+        assert needle in s, needle
+
+
+def test_setup_fctl_skill_add_from_idea_plan(server):  # 122 AC6
+    s = " ".join(idea_section()[2].split())
+    assert "confirm" in s
+    fields = [s.index(f) for f in ("title", "one-line goal", "main files", "waits on")]
+    assert fields == sorted(fields)
+
+
+def test_setup_fctl_skill_add_from_idea_add(server):  # 122 AC7
+    s = idea_section()[2]
+    assert "fctl task add" in s and "--description -" in s and "Added #N" in s and "--blocked-by" in s
+
+
+def test_setup_fctl_skill_add_from_idea_template(server):  # 122 AC8
+    s = idea_section()[2]
+    assert "Part k of n:" in s
+    assert all(w in s for w in ("Goal", "docs/§", "Scope", "Out of scope", "Testing"))
+
+
+def test_setup_fctl_skill_add_from_idea_report(server):  # 122 AC9
+    s = " ".join(idea_section()[2].split())
+    assert "http://127.0.0.1:3000" in s and "--run" in s and "unless the user asked" in s
+
+
+def test_setup_fctl_skill_add_from_idea_order(server):  # 122 AC10
+    s = idea_section()[2]
+    steps = [s.index(w) for w in ("fctl context", "about 10 tool calls", "≤8 files", "confirm", "Added #N",
+                                  "unless the user asked")]
+    assert steps == sorted(steps)
+    assert len(s.splitlines()) <= 40
+
+
+def test_claude_code_doc_names_add_task():  # 122 AC11
+    doc = (Path(__file__).parents[2] / "docs" / "claude-code.md").read_text()
+    row = next(line for line in doc.splitlines() if line.startswith("| `fctl` skill"))
+    assert "/fctl add task" in row
 
 
 def test_setup_is_offline(server, monkeypatch):  # 015 AC3

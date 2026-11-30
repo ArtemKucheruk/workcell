@@ -14,7 +14,7 @@ fctl show --help         # one command's flags
 non-editable one serves the code it was installed with: a route that exists in the source but
 404s under `fctl` usually means that. See [troubleshooting.md](troubleshooting.md#a-command-or-route-that-exists-in-the-source-404s).
 
-`fctl setup` writes the `/factory-connect`, `/factory-submit`, and `fctl` skills to
+`fctl setup` writes the `/factory-connect`, `/factory-preview`, `/factory-submit`, and `fctl` skills to
 `~/.claude/skills/` (always `~/.claude`, even with `CLAUDE_CONFIG_DIR` set). The `/factory` skill
 and its agents are written into each repo by **Create factory** on the project's Settings page,
 not by `fctl`.

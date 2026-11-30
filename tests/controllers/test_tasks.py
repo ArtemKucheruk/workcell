@@ -6,6 +6,7 @@ import pytest
 from conftest import sql
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 OLD = "2026-01-01T00:00:00Z"
 REVIEWERS = ("security", "ux", "ui", "code")
 TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
@@ -556,6 +557,36 @@ def test_delete_refused_during_run(client, project):  # 048 BE9
     assert r.status_code == 409
     assert r.json() == {"detail": f"run #{run_id} active"}
     assert dump() == kept
+
+
+def ignored() -> list[tuple]:
+    return sql("SELECT project_id, import_key, deleted_at FROM ignored_imports")
+
+
+def test_delete_records_import_key(client, project):  # 130 AC2
+    task_id = full_task(project)
+    sql("UPDATE tasks SET import_key = 'plane:acme/p1/i1' WHERE id = ?", (task_id,))
+    assert delete(client, task_id).status_code == 204
+    [(pid, key, deleted_at)] = ignored()
+    assert (pid, key) == (project, "plane:acme/p1/i1")
+    assert deleted_at > OLD
+
+
+def test_delete_plain_task_records_nothing(client, project):  # 130 AC3
+    task_id = full_task(project)
+    assert delete(client, task_id).status_code == 204
+    assert sql("SELECT COUNT(*) FROM tasks WHERE id = ?", (task_id,)) == [(0,)]
+    assert ignored() == []
+
+
+def test_delete_refused_records_nothing(client, project):  # 130 AC4
+    task_id = full_task(project)
+    sql("UPDATE tasks SET import_key = 'plane:acme/p1/i1' WHERE id = ?", (task_id,))
+    run_id = add_run(task_id, "running")
+    r = delete(client, task_id)
+    assert (r.status_code, r.json()) == (409, {"detail": f"run #{run_id} active"})
+    assert sql("SELECT COUNT(*) FROM tasks WHERE id = ?", (task_id,)) == [(1,)]
+    assert ignored() == []
 
 
 def test_delete_and_move_guard_own_run_only(client, project):  # 096 AC21

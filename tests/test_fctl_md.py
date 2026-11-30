@@ -147,6 +147,25 @@ def test_task_add_module_docs():  # 112 AC26
     assert "`Module: <name>`" in section("show")
 
 
+def test_preview_skill_and_worktree_lines():  # 127 AC8
+    install, setup, show = SECTIONS["install"], section("setup"), section("show")
+    assert "four global skills" in install and "three global skills" not in install
+    assert "| `/factory-preview`" in install and "~/.claude/skills/factory-preview/SKILL.md" in install
+    assert "`/factory-preview`" in setup.split("\n\n")[1]
+    names = ("factory-connect", "factory-preview", "factory-submit", "fctl")
+    assert "".join(f"Wrote ~/.claude/skills/{n}/SKILL.md\n" for n in names) in setup
+    assert "`Worktree: <path>`" in show and "`Branch: <branch>`" in show
+    assert "Module: backend\nWorktree: /code/api/.claude/worktrees/12-rate-limit-login\n" \
+           "Branch: factory/12-rate-limit-login\n\n## Description" in show
+
+
+def test_preview_skill_in_docs():  # 127 AC9
+    claude = (REPO / "docs" / "claude-code.md").read_text()
+    assert "| `/factory-preview` skill" in claude and "writes the 4 global skills" in claude
+    api = (REPO / "docs" / "data-model-and-api.md").read_text()
+    assert '"Worktree: <path>" and "Branch: <branch>"' in api
+
+
 def test_task_block_sections():  # 094 AC21: the new commands' rows, and fctl run's new 409s
     doc = (REPO / "docs" / "claude-code.md").read_text()
     commands = doc[doc.index("### 7.2 Commands"):doc.index("### 7.3")]

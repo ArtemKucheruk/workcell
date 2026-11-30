@@ -17,6 +17,7 @@ from workcell.lib.slug import slug
 from workcell.server.deps import get_claude, get_git
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 OLD = "2026-01-01T00:00:00Z"
 SKILL = ".claude/skills/factory/SKILL.md"
 READY = "# factory\n\n1. spec → `fctl stage <id> spec`.\n"  # 059: the app's template calls fctl stage
