@@ -410,6 +410,10 @@ def workspace(workspaces: WorkspacesRepo, projects: ProjectsRepo, git: Git, work
             "projects": [dict(r, factory=factory_state(git, r["path"], r["default_branch"])) for r in rows]}
 
 
+def imported_from(key: str | None) -> str | None:
+    """130 AC11: the source the board's delete dialog names; factory: keys and plain tasks have none."""
+    return next((src for src in ("plane", "github") if key and key.startswith(f"{src}:")), None)
+
 def board(projects: ProjectsRepo, tasks: TasksRepo, rounds: RoundsRepo, reviews: ReviewsRepo, runs: RunsRepo,
           transcripts: TranscriptsRepo, workspaces: WorkspacesRepo, git: Git, claude: Claude,
           accounts: ClaudeAccountsRepo, settings: SettingsRepo, usage: UsageRepo, project_id: int,
@@ -436,6 +440,7 @@ def board(projects: ProjectsRepo, tasks: TasksRepo, rounds: RoundsRepo, reviews:
         row = rows[t["id"]]
         columns[t["status"]].append(t | {"position": row["position"], "branch": row["branch"],
                                          "description_md": row["description_md"],
+                                         "imported_from": imported_from(row["import_key"]),
                                          "started_at": t["run"] and started[t["run"]["id"]]})
     factory = factory_state(git, project["path"], project["default_branch"])
     active, cap = len(runs.running_ids()), settings.max_concurrent_runs()

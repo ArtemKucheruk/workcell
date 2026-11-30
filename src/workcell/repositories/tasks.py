@@ -63,7 +63,8 @@ class TasksRepo:
         """112: with module_id and the module's name as module, NULL with none."""
         return self.conn.execute(
             "SELECT t.id, t.title, t.description_md, t.status, t.stage, t.position, t.branch, t.module_id,"
-            " m.name AS module FROM tasks t LEFT JOIN modules m ON m.id = t.module_id WHERE t.project_id = ?",
+            " m.name AS module, t.import_key FROM tasks t LEFT JOIN modules m ON m.id = t.module_id"
+            " WHERE t.project_id = ?",
             (project_id,),
         ).fetchall()
 
@@ -131,6 +132,18 @@ class TasksRepo:
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (task_id, actor, from_status, to_status, stage, note, now),
         )
+
+    def ignore(self, project_id: int, key: str, now: str) -> None:
+        """130: a deleted task's import_key, which sync skips from then on. Q2: a key deleted again moves the row."""
+        self.conn.execute(
+            "INSERT INTO ignored_imports (project_id, import_key, deleted_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(import_key) DO UPDATE SET project_id = excluded.project_id, deleted_at = excluded.deleted_at",
+            (project_id, key, now),
+        )
+
+    def ignored(self, key: str) -> bool:
+        """130 Q3: in any project, since import keys are global."""
+        return self.conn.execute("SELECT 1 FROM ignored_imports WHERE import_key = ?", (key,)).fetchone() is not None
 
     def by_import_key(self, key: str) -> sqlite3.Row | None:
         """058 Q6: `started` is any run or round, or a status other than backlog. 108: with the title."""

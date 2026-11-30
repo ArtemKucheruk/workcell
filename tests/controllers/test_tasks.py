@@ -559,6 +559,36 @@ def test_delete_refused_during_run(client, project):  # 048 BE9
     assert dump() == kept
 
 
+def ignored() -> list[tuple]:
+    return sql("SELECT project_id, import_key, deleted_at FROM ignored_imports")
+
+
+def test_delete_records_import_key(client, project):  # 130 AC2
+    task_id = full_task(project)
+    sql("UPDATE tasks SET import_key = 'plane:acme/p1/i1' WHERE id = ?", (task_id,))
+    assert delete(client, task_id).status_code == 204
+    [(pid, key, deleted_at)] = ignored()
+    assert (pid, key) == (project, "plane:acme/p1/i1")
+    assert deleted_at > OLD
+
+
+def test_delete_plain_task_records_nothing(client, project):  # 130 AC3
+    task_id = full_task(project)
+    assert delete(client, task_id).status_code == 204
+    assert sql("SELECT COUNT(*) FROM tasks WHERE id = ?", (task_id,)) == [(0,)]
+    assert ignored() == []
+
+
+def test_delete_refused_records_nothing(client, project):  # 130 AC4
+    task_id = full_task(project)
+    sql("UPDATE tasks SET import_key = 'plane:acme/p1/i1' WHERE id = ?", (task_id,))
+    run_id = add_run(task_id, "running")
+    r = delete(client, task_id)
+    assert (r.status_code, r.json()) == (409, {"detail": f"run #{run_id} active"})
+    assert sql("SELECT COUNT(*) FROM tasks WHERE id = ?", (task_id,)) == [(1,)]
+    assert ignored() == []
+
+
 def test_delete_and_move_guard_own_run_only(client, project):  # 096 AC21
     a, b, c = (add_task(project, "in_progress", stage="build") for _ in range(3))
     add_run(b, "running")

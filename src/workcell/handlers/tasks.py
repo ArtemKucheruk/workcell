@@ -210,10 +210,14 @@ def set_module(tasks: TasksRepo, modules: ModulesRepo, task_id: int, module_id: 
 
 
 def delete_task(tasks: TasksRepo, runs: RunsRepo, task_id: int) -> None:
-    """048: the task and every row it owns (§5.1), refused while a run is active (§5.2). Nothing on disk."""
-    tasks.lock()  # the 409 check and the deletes commit together
-    if not tasks.exists(task_id):
+    """048: the task and every row it owns (§5.1), refused while a run is active (§5.2). Nothing on disk. 130: an
+    imported task's import_key is recorded as ignored, so sync doesn't bring it back."""
+    now = tasks.lock()  # the 409 check and the writes commit together
+    task = tasks.get(task_id)
+    if task is None:
         raise NotFound(f"Task #{task_id} not found")
     if run := runs.running(task_id):
         raise Conflict(f"run #{run['id']} active")
+    if task["import_key"]:
+        tasks.ignore(task["project_id"], task["import_key"], now)
     tasks.delete(task_id)

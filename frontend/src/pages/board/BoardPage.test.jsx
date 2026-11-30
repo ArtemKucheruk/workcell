@@ -1093,6 +1093,32 @@ test("048 FE8, 105 AC2: the card's Delete opens a modal <dialog> through showMod
   expect(remove.className).toMatch(cls('text-surface'))
 })
 
+test.each([
+  ['plane', 'Plane'],
+  ['github', 'GitHub'],
+])("130 AC12: the delete dialog of a card imported from %s says it won't be imported again", async (from, name) => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function showModal() {
+    this.open = true
+  })
+  await open(board({ backlog: [{ ...CSV, imported_from: from }] }))
+  askDelete(14)
+  const dialog = screen.getByRole('dialog', { name: 'Delete #14 Export CSV?' })
+  expect(document.getElementById(dialog.getAttribute('aria-describedby')).textContent).toBe(
+    `${Q8} It won't be imported from ${name} again.`,
+  )
+})
+
+test("130 AC13: the delete dialog of a card with imported_from null has no won't-be-imported line", async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function showModal() {
+    this.open = true
+  })
+  await open(board({ backlog: [{ ...CSV, imported_from: null }] }))
+  askDelete(14)
+  const dialog = screen.getByRole('dialog', { name: 'Delete #14 Export CSV?' })
+  expect(document.getElementById(dialog.getAttribute('aria-describedby')).textContent).toBe(Q8)
+  expect(within(dialog).queryByText(/imported from/)).toBeNull()
+})
+
 test("048 FE9, 105 AC3: the dialog's Delete sends DELETE, closes, reloads without the card, says Deleted #14, and focuses + New task", async () => {
   const { fetch, responses } = await open(board({ backlog: [CSV, card(15, 'backlog')] }), { 'DELETE /api/tasks/14': [204] })
   responses[`GET ${BOARD}`] = [200, board({ backlog: [card(15, 'backlog')] })]

@@ -245,6 +245,21 @@ def test_old_db_gets_github_label():  # 108 AC1
     assert "github_label TEXT," in projects
 
 
+def test_old_db_gets_ignored_imports():  # 130 AC1
+    home = Path(os.environ["FCTL_HOME"])
+    home.mkdir()
+    with closing(sqlite3.connect(home / "factory.db")) as conn:
+        conn.executescript(BEFORE_033)
+    start_app()
+    with closing(db.connect()) as conn:
+        columns = [(name, kind, notnull) for _, name, kind, notnull, _, _ in
+                   conn.execute("PRAGMA table_info(ignored_imports)")]
+        assert columns == [("project_id", "INTEGER", 1), ("import_key", "TEXT", 1), ("deleted_at", "TEXT", 1)]
+        fks = [(table, action) for _, _, table, _, _, _, action, _ in
+               conn.execute("PRAGMA foreign_key_list(ignored_imports)")]
+        assert fks == [("projects", "CASCADE")]
+
+
 PLANE_COLUMNS = {"plane_api_url": ("TEXT", 0, None), "plane_workspace": ("TEXT", 0, None),
                  "plane_project_id": ("TEXT", 0, None), "plane_api_key": ("TEXT", 0, None),
                  "plane_mark_done": ("INTEGER", 1, "0")}

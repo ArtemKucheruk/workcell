@@ -242,12 +242,25 @@ def test_closed_issue_left_alone(client, setup, gh):  # AC20
     assert tasks()["github:o/r#2"] == before["github:o/r#2"]
 
 
-def test_deleted_task_comes_back(client, setup, gh):  # Q9
+def test_deleted_task_stays_deleted(client, setup, gh):  # 130 AC6 (it came back before 130, 108 Q9)
+    gh.set(issues=[issue(5)])
+    synced(client, setup.project)
+    tid = tasks()["github:o/r#5"]["id"]
+    assert client.delete(f"/api/tasks/{tid}", headers=H).status_code == 204
+    n = count()
+    assert synced(client, setup.project) == {"new": 0, "updated": 0, "skipped": 1}
+    assert "github:o/r#5" not in tasks() and count() == n
+
+
+def test_deleted_task_leaves_others(client, setup, gh):  # 130 AC7
     synced(client, setup.project)
     tid = tasks()["github:o/r#2"]["id"]
-    assert client.delete(f"/api/tasks/{tid}", headers=H).status_code in (200, 204)
-    assert synced(client, setup.project) == {"new": 1, "updated": 0, "skipped": 2}
-    assert tasks()["github:o/r#2"]["id"] != tid
+    assert client.delete(f"/api/tasks/{tid}", headers=H).status_code == 204
+    gh.set(issues=[issue(4), issue(3, title="Renamed"), *ISSUES[1:]])
+    assert synced(client, setup.project) == {"new": 1, "updated": 1, "skipped": 2}
+    found = tasks()
+    assert "github:o/r#2" not in found and "github:o/r#4" in found
+    assert found["github:o/r#3"]["title"] == "Renamed"
 
 
 # --- Pages (AC5, AC22) -----------------------------------------------------------------------

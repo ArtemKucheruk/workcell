@@ -1267,6 +1267,16 @@ def test_board(client, project, repo):  # AC8
     assert page["columns"]["in_progress"] == page["columns"]["done"] == []
 
 
+def test_board_imported_from(client, project):  # 130 AC11
+    keys = {"plane:acme/p1/i1": "plane", "github:o/r#5": "github", "factory:101-alpha": None, None: None}
+    ids = {}
+    for k in keys:
+        ids[k] = add_task(project)
+        sql("UPDATE tasks SET import_key = ? WHERE id = ?", (k, ids[k]))
+    cards = {c["id"]: c for c in api(client, f"/api/pages/projects/{project}")["columns"]["backlog"]}
+    assert {k: cards[ids[k]]["imported_from"] for k in keys} == keys
+
+
 # --- 096: concurrent runs: the cap on the board, the counts, and /api/settings -----------------
 
 
@@ -1341,6 +1351,7 @@ def test_board_card(client, project):  # AC9
         "waiting": False, "escalated": False, "stalled": False, "branch": None, "description_md": "",
         "blocked": False, "blocked_by": [], "blocks": [],  # 094 AC15
         "module": None,  # 112 AC14
+        "imported_from": None,  # 130 AC11
     }
     assert [found[bare][k] for k in ("round", "verdicts", "additions", "deletions", "run", "started_at")] == [None] * 6
 
