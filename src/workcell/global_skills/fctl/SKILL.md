@@ -1,6 +1,6 @@
 ---
 name: fctl
-description: How to work with Workcell through its fctl CLI. Use whenever the user mentions fctl, Workcell, the factory, the board, the backlog, a factory task or run (e.g. "#12", "run 12", "what's in review"), or asks to connect a repo, add/list/inspect tasks, start or follow a run, read a round's diff or verdicts, approve or request changes, block/unblock tasks, set project context, export/import a task, or run the app (fctl serve, fctl service).
+description: How to work with Workcell through its fctl CLI. Use whenever the user mentions fctl, Workcell, the factory, the board, the backlog, a factory task or run (e.g. "#12", "run 12", "what's in review"), or asks to connect a repo, add/list/inspect tasks, split an idea into tasks with `/fctl add task <idea>`, start or follow a run, read a round's diff or verdicts, approve or request changes, block/unblock tasks, set project context, export/import a task, or run the app (fctl serve, fctl service).
 ---
 
 # fctl: working with Workcell
@@ -136,6 +136,31 @@ EOF
 - `--blocked-by 12,14`: it waits on those tasks (same project, comma-separated, no spaces).
 - `--run`: also start a run on it. Only when the user asked to start it.
 - Never also add it to `factory/backlog.md`: that would make a second copy.
+
+### Add tasks from an idea
+
+For `/fctl add task <idea>`: turn the idea into one or more tasks, each small enough for one run.
+Splitting here is cheaper than a builder context that grows past 300K tokens.
+
+1. **Read.** Read the idea, run `fctl context`, and list the project's open tasks (the listing under
+   "Find your bearings"). Skip what a task already covers; note tasks the new ones should wait on.
+2. **Look narrowly.** Budget about 10 tool calls: Grep the docs and code the idea touches, only
+   enough to name each piece's files and doc sections. This is intake, not spec-writing.
+3. **Size.** One task is one deliverable that can be reviewed and merged on its own with the suite
+   green: about ≤8 files and ≤10 acceptance criteria. Split along natural seams: schema/API before
+   UI, a backend refusal before the page that shows it. A small idea stays one task; don't split
+   for its own sake.
+4. **Plan.** Show each task: title, one-line goal, main files, and what it waits on. Ask the user to
+   confirm or adjust, and add nothing until they confirm. A one-task plan needs just that one
+   confirmation.
+5. **Add** them in dependency order with `fctl task add "<title>" --description -` (heredoc as in
+   "Add a task"). Read each new id from the `Added #N …` line and pass it to later tasks'
+   `--blocked-by`, with any existing tasks they wait on. Each description follows the "Add a task"
+   template (Goal, the docs/§ it relies on, Scope, Out of scope, Testing), plus the line
+   `Part k of n: <idea>; after #x` so the spec-writer knows its boundaries. Pass `--module` only if
+   the user names one.
+6. **Report** the ids and their links (the page path on `http://127.0.0.1:3000`). Never pass
+   `--run` unless the user asked.
 
 ### Dependencies
 

@@ -11,7 +11,7 @@ Part of the [MVP design](MVP.md). Section numbers continue from it.
 | `/factory-connect` skill | `~/.claude/skills/factory-connect/SKILL.md` | `fctl setup` |
 | `/factory-preview` skill (run a task's worktree app on free loopback ports with temp data, reply with the link; `stop`) | `~/.claude/skills/factory-preview/SKILL.md` | `fctl setup` |
 | `/factory-submit` skill | `~/.claude/skills/factory-submit/SKILL.md` | `fctl setup` |
-| `fctl` skill (how to use fctl and the app) | `~/.claude/skills/fctl/SKILL.md` | `fctl setup` |
+| `fctl` skill (how to use fctl and the app; `/fctl add task <idea>` splits an idea into right-sized tasks) | `~/.claude/skills/fctl/SKILL.md` | `fctl setup` |
 | `/factory` orchestrator skill | `<repo>/.claude/skills/factory/SKILL.md` | Create factory, or a design's Write to repo (§7.3) |
 | 7 agents | `<repo>/.claude/agents/{spec-writer,builder,review-security,review-ux,review-ui,review-code,approver}.md` | Create factory, or a design's Write to repo (§7.3) |
 
