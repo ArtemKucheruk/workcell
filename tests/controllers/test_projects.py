@@ -629,6 +629,19 @@ def test_delete_project_keeps_other_project(client):  # 049 BE15
     assert sql("SELECT id FROM projects") == [(other,)]
 
 
+def test_delete_project_drops_ignored_keys(client):  # 130 AC9
+    other = connect(client, path="/code/other")["id"]
+    pid = connect(client)["id"]
+    for project, key in ((pid, "plane:acme/p1/i1"), (other, "github:o/r#5")):
+        sql("UPDATE tasks SET import_key = ? WHERE id = ?", (key, full_task(project)))
+    for task_id in [r[0] for r in sql("SELECT id FROM tasks")]:
+        assert client.delete(f"/api/tasks/{task_id}", headers=H).status_code == 204
+    assert sorted(sql("SELECT project_id, import_key FROM ignored_imports")) == sorted(
+        [(pid, "plane:acme/p1/i1"), (other, "github:o/r#5")])
+    assert delete(client, pid).status_code == 204
+    assert sql("SELECT project_id, import_key FROM ignored_imports") == [(other, "github:o/r#5")]
+
+
 def test_delete_project_refused_during_run(client):  # 049 BE16
     pid = connect(client)["id"]
     full_task(pid)

@@ -347,6 +347,16 @@ def test_import_response(client, ab, t, copied):  # AC15
     assert (row["project_id"], row["import_key"]) == (ab[1], key)
 
 
+def test_import_ignores_ignored_keys(client, ab, t):  # 130 AC10: fctl import is an explicit user action
+    sql("UPDATE tasks SET import_key = 'factory:014-run-ui' WHERE id = ?", (t,))
+    content = body_of(client, t)
+    assert client.delete(f"/api/tasks/{t}", headers=H).status_code == 204
+    assert sql("SELECT import_key FROM ignored_imports") == [("factory:014-run-ui",)]
+    got = ok(client, ab[1], content)
+    assert (got["import_key"], got["created"]) == ("factory:014-run-ui", True)
+    assert task_row(got["task_id"])["project_id"] == ab[1]
+
+
 def test_import_fields(client, t, copied):  # AC16
     new, old = task_row(copied["task_id"]), task_row(t)
     for k in ("title", "description_md", "spec_md"):

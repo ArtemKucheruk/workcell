@@ -539,6 +539,18 @@ def test_board_and_backlog(client, repo, project):  # BE9
     assert counts()["tasks"] == 2
 
 
+def test_backlog_deleted_line_stays_deleted(client, repo, project):  # 130 AC8
+    backlog(repo)
+    ok(client, project)
+    gone = task("102-beta")["id"]
+    assert client.delete(f"/api/tasks/{gone}", headers=H).status_code == 204
+    again = ok(client, project)
+    assert [j["job"] for j in again] == ["101-alpha", "103-gamma"]  # no entry with a null task_id
+    assert all(j["task_id"] is not None for j in again)
+    assert rows("SELECT id FROM tasks WHERE import_key = 'factory:102-beta'") == []
+    assert counts()["tasks"] == 2
+
+
 def test_backlog_rerun_same(client, repo, project):  # BE10
     backlog(repo)
     first = ok(client, project)

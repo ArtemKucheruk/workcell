@@ -1345,7 +1345,8 @@ fctl task retry 12 --account b@y
 Deletes a task, like the board card's **Delete**. Calls `GET /api/tasks/{id}` for its title, asks to
 confirm, then calls `DELETE /api/tasks/{id}`. The app forgets the task's runs, rounds and their files,
 verdicts, comments, decisions, status history, and transcript records. Its worktree, branch, run logs,
-and copied transcript files stay on disk.
+and copied transcript files stay on disk. A task imported from Plane, GitHub issues, or factory/backlog.md
+isn't imported again: sync skips its item from then on.
 
 **Synopsis**
 

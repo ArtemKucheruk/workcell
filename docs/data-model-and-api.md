@@ -53,6 +53,13 @@ CREATE TABLE tasks (
   module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL);  -- 112: its module, one of its project's; NULL =
                                           --   none, the default. db.init() adds it (ALTER) to old databases
 
+CREATE TABLE ignored_imports (            -- 130: import_keys of deleted tasks; Plane, GitHub, and factory/backlog.md
+                                          --   sync (the shared upsert) write nothing for one with no task and count
+                                          --   it as skipped. Bundle import ignores it. IF NOT EXISTS covers old DBs
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,  -- the deleted task's project
+  import_key TEXT NOT NULL UNIQUE,        -- its tasks.import_key; deleting a task with it again moves the row
+  deleted_at TEXT NOT NULL);
+
 CREATE TABLE modules (                    -- 112: a project's units of work (§6.1), e.g. frontend, on the Modules page
   id INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -340,7 +347,7 @@ POST /api/projects/12/github-issues/sync                          (108: Settings
   #   a blank line, then "GitHub issue: <url>" (only that line for an empty body). A Backlog task never started (no
   #   run, no round) gets a changed title or description rewritten (updated; no event, position kept). Started tasks
   #   and unchanged ones count as skipped. Issues no longer listed (closed, relabeled) leave their tasks alone; a
-  #   deleted task's issue comes back as a new task
+  #   deleted task's item is skipped from then on (130: its key is in ignored_imports; counted as skipped)
   # the project is read in one transaction and the tasks are written in another: no write lock while gh runs
   # 404 {"detail":"Project #99 not found"}
   # 409, before any gh call: "<path> has no origin remote; add one with git remote add origin …" · "origin isn't
@@ -361,7 +368,8 @@ POST /api/projects/12/plane/sync                                  (109: Settings
   # items whose state's group is backlog or unstarted are imported in ascending sequence_id (started, completed,
   #   cancelled, and triage ones count toward nothing), each keyed on import_key plane:<slug>/<pid>/<item id> with
   #   108's upsert: title = name, trimmed; description_md = description_stripped right-stripped, a blank line, then
-  #   "Plane work item: <IDENT>-<sequence_id>" (only that line when it's empty); new, updated, and skipped as 108's
+  #   "Plane work item: <IDENT>-<sequence_id>" (only that line when it's empty); new, updated, and skipped as 108's;
+  #   a deleted task's item is skipped from then on (130, ignored_imports)
   # the project is read in one transaction and the tasks are written in another: no write lock during HTTP
   # 404 {"detail":"Project #99 not found"}
   # 409 "Plane sync needs the API URL, workspace slug, project ID and API key: fill them in project Settings"
@@ -815,6 +823,9 @@ DELETE /api/tasks/14                                              (board Delete,
   # one transaction removes the task with its runs, rounds, round_files, verdicts, comments, decisions,
   #   events, and transcripts rows
   # on disk, the worktree, branch, run logs, and transcript copies stay
+  # 130: a task with an import_key (plane:, github:, factory:) has it recorded in ignored_imports in the same
+  #   transaction, so Plane, GitHub issues, and factory/backlog.md sync skip its item from then on. fctl import
+  #   of a bundle doesn't check it. No un-ignore
   # 409 {"detail":"run #41 active"} while the task's own run is running · 404 {"detail":"Task #99 not found"}
 
 POST /api/tasks/12/run                                            (Run, Retry, fctl run 12, fctl task retry 12)

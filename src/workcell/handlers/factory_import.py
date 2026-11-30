@@ -315,31 +315,37 @@ def import_factory(projects: ProjectsRepo, tasks: TasksRepo, rounds: RoundsRepo,
         count = copy_transcripts(runs, transcripts, task_id, found.get(jid, {}), now)
         imported.append(ImportedJob(job=jid, task_id=task_id, created=task is None, rounds=len(f["rounds"]),
                                     transcripts=count))
+    # ponytail: 130 Q1: only backlog lines check the ignore list; a deleted board.json job is re-imported by save()
     for line in lines:
         task = tasks.by_import_key(f"factory:{line['id']}")
         task_id = put_line(tasks, project_id, task, line, now)
+        if task_id is None:  # 130 AC8: its task was deleted
+            continue
         imported.append(ImportedJob(job=line["id"], task_id=task_id, created=task is None, rounds=0, transcripts=0))
     if job_id is None:
         projects.set_factory_sync(project_id, signature, None)  # Q10: a {} that worked clears the error
     return ImportOut(imported=imported, skipped=skipped)
 
 
-def put_line(tasks: TasksRepo, project_id: int, task, line: dict, now: str) -> int:
+def put_line(tasks: TasksRepo, project_id: int, task, line: dict, now: str) -> int | None:
     """058 Q4–Q6: a backlog-only line's task, new at the bottom of its column with one `app` event. A rerun on one
     the app hasn't started changes only description_md and status, and only when they differ; a new status sends
-    it to the bottom of that column with an event. A started task is left alone. done_at stays NULL (Q4)."""
+    it to the bottom of that column with an event. A started task is left alone. done_at stays NULL (Q4). 130: None
+    for a line whose task was deleted."""
     status = Status.DONE if line["done"] else Status.BACKLOG
     title = line["title"] if task is None else None  # 108 Q6: a rerun never changes its title
     return upsert(tasks, project_id, task, f"factory:{line['id']}", title, line["description_md"], status, now)[0]
 
 
 def upsert(tasks: TasksRepo, project_id: int, task, key: str, title: str | None, description_md: str, status: str,
-           now: str) -> tuple[int, str]:
+           now: str) -> tuple[int | None, str]:
     """058 Q4–Q6, shared with 108's GitHub issues sync (AC21): `task` is by_import_key(`key`)'s row, or None. A new
     task goes to the bottom of its column with one `app` event. One the app hasn't started gets `title` (None keeps
     the stored one) and description_md, each only when it differs, without an event or a move; a new status sends
     it to the bottom of that column with an event. A started task is left alone. (task id, `new`, `updated`, or
-    `skipped`)."""
+    `skipped`). 130: a key whose task was deleted (ignored_imports) writes nothing: (None, `skipped`)."""
+    if task is None and tasks.ignored(key):
+        return None, "skipped"
     if task is None:
         task_id = tasks.put_imported(None, {
             "project_id": project_id, "import_key": key, "title": title, "description_md": description_md,

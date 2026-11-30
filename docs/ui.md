@@ -207,7 +207,9 @@ Loading, failures, times, and motion are the same on every page:
      `DELETE /api/tasks/{id}`, then the board reloads without the card, `Deleted #14 <title>.` is
      announced, and focus goes to **+ New task**. **Cancel** or Esc closes it with no request, and
      focus returns to the card's **Delete** button. The card's **Delete** is disabled on a running
-     card, with the title `Stop the run to delete this task`; **Edit** never is. `fctl task delete`
+     card, with the title `Stop the run to delete this task`; **Edit** never is. For a card whose
+     `imported_from` is `plane` or `github` (130), the dialog's text ends `It won't be imported from
+     Plane again.` (or `…from GitHub again.`), since sync skips a deleted task's item. `fctl task delete`
      does the same from a terminal. A refusal of Edit or Delete shows its
      detail inside the popover or dialog, which stays open with what was typed; the board's alert
      is left alone.
@@ -798,9 +800,11 @@ Delete dialog (modal; Esc or Cancel closes it and returns focus to the card's [D
   │ This removes its runs, rounds and their files, verdicts, comments,     │
   │ decisions, status history, and transcript records from the app. Its    │
   │ worktree, branch, run logs, and copied transcript files stay on disk.  │
+  │ It won't be imported from Plane again.                                 │
   │                                                   [Cancel] [Delete]    │
   └────────────────────────────────────────────────────────────────────────┘
-  [Delete] filled danger with surface text; a refusal shows its detail above the buttons
+  [Delete] filled danger with surface text; a refusal shows its detail above the buttons.
+  130: the "won't be imported" sentence shows only for a Plane card (or "…from GitHub again." for a GitHub one)
 while dragging: the card dims, the column under the pointer gets an accent ring, and an
   accent line marks the gap the drop takes (none where the card would stay put)
 columns: from md up each card list scrolls on its own under its heading

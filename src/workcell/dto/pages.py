@@ -258,6 +258,7 @@ class Card(TaskItem):
     started_at: str | None
     branch: str | None  # 042 Q1: for the Reviews rows
     description_md: str  # 048 Q5: prefills the board's Edit form
+    imported_from: Literal["plane", "github"] | None = None  # 130 AC11: the delete dialog's "won't be imported" line
 
     @computed_field
     def waiting(self) -> bool:
