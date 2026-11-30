@@ -169,10 +169,11 @@ def context_md(reviews: ReviewsRepo, task, found: list, feedback=None, project_m
 
     status = task["status"] + (f" · {task['stage']}" if task["stage"] else "")
     module = f"\nModule: {task['module']}" if task["module"] else ""  # 112 AC25: only with one
+    label = f"\nLabel: {task['label']}" if task["label"] else ""  # 137 AC15, Q3: only with one, before Module
     # 127 Q1-Q3: after Module, as stored, in every view; NULL (a /factory-submit task, a never-run one) → no lines
     where = f"\nWorktree: {task['worktree_path']}" if task["worktree_path"] else ""
     where += f"\nBranch: {task['branch']}" if task["branch"] else ""
-    add(f"# #{task['id']} {task['title']}", f"Status: {status}{module}{where}")
+    add(f"# #{task['id']} {task['title']}", f"Status: {status}{label}{module}{where}")
     add("## Description", task["description_md"])
     add("## Spec", "_No spec yet._" if task["spec_md"] is None else task["spec_md"])
     for r in found:

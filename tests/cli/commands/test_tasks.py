@@ -488,3 +488,26 @@ def test_task_add_unknown_module(server, repo, monkeypatch, capsys, listed, know
     assert e.value.code == 1
     assert capsys.readouterr() == ("", f"fctl: no module nope in api; known: {known}\n")
     assert [m for m, _, _ in requests(server)] == ["GET", "GET"]  # no task posted
+
+
+# --- 137: fctl task add --label ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("argv, body", [(["--label", "bug"], {"title": "T", "label": "bug"}),
+                                        (["--label", "feature"], {"title": "T", "label": "feature"}),
+                                        ([], {"title": "T"})])  # no flag: no label key
+def test_task_add_label(server, repo, monkeypatch, argv, body):  # 137 AC13
+    monkeypatch.chdir(repo)
+    server.replies = [reply(PROJECT), reply(ADDED, 201)]
+    main(["task", "add", "T", *argv])
+    assert requests(server)[1:] == [("POST", "/api/projects/3/tasks", body)]
+
+
+def test_task_add_bad_label(server, repo, monkeypatch, capsys):  # 137 AC14
+    monkeypatch.chdir(repo)
+    with pytest.raises(SystemExit) as e:
+        main(["task", "add", "T", "--label", "nope"])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert err.startswith("usage: ") and "--label: invalid choice: 'nope' (choose from feature, bug)" in err
+    assert server.requests == []

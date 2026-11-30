@@ -50,7 +50,7 @@ class TasksRepo:
         module's id and name as module_id and module, NULL with none."""
         return self.conn.execute(
             "SELECT t.id, t.title, t.description_md, t.spec_md, t.status, t.stage, t.branch, t.worktree_path,"
-            " t.done_at, t.project_id, p.path, p.context_md, t.module_id, m.name AS module, t.import_key"
+            " t.done_at, t.project_id, p.path, p.context_md, t.module_id, m.name AS module, t.import_key, t.label"
             " FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN modules m ON m.id = t.module_id"
             " WHERE t.id = ?",
             (task_id,),
@@ -63,7 +63,7 @@ class TasksRepo:
         """112: with module_id and the module's name as module, NULL with none."""
         return self.conn.execute(
             "SELECT t.id, t.title, t.description_md, t.status, t.stage, t.position, t.branch, t.module_id,"
-            " m.name AS module, t.import_key FROM tasks t LEFT JOIN modules m ON m.id = t.module_id"
+            " m.name AS module, t.import_key, t.label FROM tasks t LEFT JOIN modules m ON m.id = t.module_id"
             " WHERE t.project_id = ?",
             (project_id,),
         ).fetchall()
@@ -76,16 +76,20 @@ class TasksRepo:
         ).fetchone()[0]
 
     def add(self, project_id: int, title: str, description_md: str, status: str, stage: str | None,
-            position: float, now: str, module_id: int | None = None) -> int:
+            position: float, now: str, module_id: int | None = None, label: str | None = None) -> int:
         return self.conn.execute(
             "INSERT INTO tasks (project_id, title, description_md, status, stage, position, created_at,"
-            " updated_at, module_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (project_id, title, description_md, status, stage, position, now, now, module_id),
+            " updated_at, module_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, title, description_md, status, stage, position, now, now, module_id, label),
         ).lastrowid
 
     def set_module(self, task_id: int, module_id: int | None, now: str) -> None:
         """112 AC13: None clears it."""
         self.conn.execute("UPDATE tasks SET module_id = ?, updated_at = ? WHERE id = ?", (module_id, now, task_id))
+
+    def set_label(self, task_id: int, label: str | None, now: str) -> None:
+        """137 AC6, AC7: None clears it."""
+        self.conn.execute("UPDATE tasks SET label = ?, updated_at = ? WHERE id = ?", (label, now, task_id))
 
     def set_spec(self, task_id: int, spec_md: str, now: str) -> None:
         self.conn.execute("UPDATE tasks SET spec_md = ?, updated_at = ? WHERE id = ?", (spec_md, now, task_id))

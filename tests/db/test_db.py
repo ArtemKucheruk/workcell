@@ -728,3 +728,37 @@ def test_old_db_gets_schedules():  # 104 AC7: a factory.db made before this task
     db.init()  # a second init keeps it
     with closing(db.connect()) as conn:
         assert conn.execute("SELECT factory_id FROM schedules").fetchall() == [(1,)]
+
+
+def test_fresh_db_label():  # 137 AC1
+    start_app()
+    with closing(db.connect()) as conn:
+        [col] = [c for c in conn.execute("PRAGMA table_info(tasks)") if c[1] == "label"]
+        assert (col[2], col[3], col[4]) == ("TEXT", 0, None)  # nullable, no default
+        [sql_text] = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'tasks'").fetchone()
+        assert "label TEXT CHECK (label IN ('feature','bug'))" in sql_text
+        conn.execute("PRAGMA foreign_keys = OFF")  # a bare task row, without a project; CHECK still applies
+        insert = ("INSERT INTO tasks (id, project_id, title, status, position, created_at, updated_at, label)"
+                  " VALUES (?, 1, 'a', 'backlog', 1, ?, ?, ?)")
+        conn.execute(insert, (1, NOW, NOW, "bug"))
+        conn.execute(insert, (2, NOW, NOW, None))
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE tasks SET label = 'chore' WHERE id = 1")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(insert, (3, NOW, NOW, "chore"))
+
+
+def test_old_db_gets_label():  # 137 AC2
+    home = Path(os.environ["FCTL_HOME"])
+    home.mkdir()
+    with closing(sqlite3.connect(home / "factory.db")) as conn:
+        conn.executescript(BEFORE_033 + BEFORE_096 + f"INSERT INTO tasks (id, project_id, title, status, position,"
+                                        f" created_at, updated_at) VALUES (1, 1, 'a', 'backlog', 1, '{NOW}', '{NOW}');")
+    db.init()
+    with closing(db.connect()) as conn:
+        assert conn.execute("SELECT id, label FROM tasks").fetchall() == [(1, None)]
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE tasks SET label = 'chore' WHERE id = 1")
+    db.init()  # a second init skips the ALTER
+    with closing(db.connect()) as conn:
+        assert [c[1] for c in conn.execute("PRAGMA table_info(tasks)")].count("label") == 1

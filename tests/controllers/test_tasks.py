@@ -171,6 +171,7 @@ def test_list_fresh_task(client, project):  # AC11
         "verdicts": None, "additions": None, "deletions": None, "run": None,
         "blocked": False, "blocked_by": [], "blocks": [],  # 094 AC8
         "module": None,  # 112 AC14
+        "label": None,  # 137 AC11
     }]
 
 
@@ -223,7 +224,8 @@ def test_get_fresh_task(client, project):  # AC16
     assert r.status_code == 200
     assert r.json() == {"id": task_id, "title": "Export CSV", "status": "backlog", "stage": None,
                         "branch": None, "rounds": [], "decisions": [], "run": None,
-                        "blocked": False, "blocked_by": [], "blocks": [], "module": None}  # 094 AC8, 112 AC14
+                        "blocked": False, "blocked_by": [], "blocks": [], "module": None,  # 094 AC8, 112 AC14
+                        "label": None}  # 137 AC3, AC4
 
 
 def test_get_rounds(client, project):  # AC17
@@ -404,7 +406,8 @@ def test_patch_unknown_task(client):  # AC34
 
 # --- PATCH title / description_md (048: the board's Edit) ------------------------------
 
-MIXED = "send exactly one of: spec_md, stage, status with position, title and/or description_md, or module_id"
+MIXED = ("send exactly one of: spec_md, stage, status with position, title and/or description_md,"
+         " module_id, or label")  # 137 AC10
 # §5.1: the tables a task owns, plus tasks itself
 OWNED = ("tasks", "runs", "rounds", "round_files", "verdicts", "comments", "decisions", "events", "transcripts")
 
@@ -758,3 +761,86 @@ def test_delete_drops_links(client, project):  # 094 AC11
     assert links() == [(c, a)]
     assert client.delete(f"/api/projects/{project}", headers=H).status_code == 204
     assert links() == [] and sql("SELECT COUNT(*) FROM tasks") == [(0,)]
+
+
+# --- 137: task labels ------------------------------------------------------------------------------
+
+
+def label_of(client, task_id):
+    r = client.get(f"/api/tasks/{task_id}")
+    assert r.status_code == 200, r.text
+    return r.json()["label"]
+
+
+def literal_error(r):
+    """137 Q1: pydantic's Literal 422, naming both allowed values."""
+    assert r.status_code == 422, r.text
+    [err] = r.json()["detail"]
+    assert err["type"] == "literal_error" and err["msg"] == "Input should be 'feature' or 'bug'"
+
+
+@pytest.mark.parametrize("label", ["feature", "bug"])
+def test_create_with_label(client, project, label):  # 137 AC3
+    r = create(client, project, label=label)
+    assert r.status_code == 201, r.text
+    assert label_of(client, r.json()["id"]) == label
+
+
+@pytest.mark.parametrize("body", [{}, {"label": None}])
+def test_create_without_label(client, project, body):  # 137 AC4
+    r = create(client, project, **body)
+    assert r.status_code == 201, r.text
+    assert label_of(client, r.json()["id"]) is None
+
+
+@pytest.mark.parametrize("label", ["chore", "Feature", ""])
+def test_create_bad_label(client, project, label):  # 137 AC5
+    literal_error(create(client, project, label=label))
+    assert sql("SELECT COUNT(*) FROM tasks") == [(0,)]
+
+
+def test_patch_label(client, project):  # 137 AC6
+    task = add_task(project, status="in_progress", stage="build")
+    r = patch(client, task, {"label": "bug"})
+    assert (r.status_code, r.json()) == (200, {"id": task, "status": "in_progress", "stage": "build"})
+    assert label_of(client, task) == "bug"
+    assert row(task)[:2] == ("in_progress", "build") and row(task)[3] != OLD  # Q4: updated_at moves
+    assert events(task) == []  # Q4: no event
+
+
+def test_patch_label_null(client, project):  # 137 AC7
+    task = create(client, project, label="feature").json()["id"]
+    r = patch(client, task, {"label": None})
+    assert r.status_code == 200, r.text
+    assert label_of(client, task) is None
+
+
+def test_patch_keeps_label(client, project):  # 137 AC8
+    task = create(client, project, label="feature").json()["id"]
+    mid = sql("INSERT INTO modules (project_id, name, description_md, created_at) VALUES (?, 'm', '', ?)"
+              " RETURNING id", (project, OLD))[0][0]
+    for body in ({"title": "y"}, {"module_id": mid}, {"module_id": None}, {"description_md": "d"},
+                 {"spec_md": "s"}, {"stage": "build"}, {"status": "backlog", "position": 2.0}):
+        assert patch(client, task, body).status_code == 200, body
+        assert label_of(client, task) == "feature", body
+
+
+def test_patch_bad_label(client, project):  # 137 AC9
+    task = create(client, project, label="bug").json()["id"]
+    literal_error(patch(client, task, {"label": "chore"}))
+    assert label_of(client, task) == "bug"
+    assert patch(client, 999, {"label": "bug"}).status_code == 404
+
+
+@pytest.mark.parametrize("body", [{"label": "bug", "title": "x"}, {"label": "bug", "module_id": None},
+                                  {"label": None, "stage": "build"}])
+def test_patch_label_not_alone(client, project, body):  # 137 AC10
+    task = create(client, project).json()["id"]
+    r = patch(client, task, body)
+    assert (r.status_code, r.json()) == (422, {"detail": MIXED})
+    assert label_of(client, task) is None
+
+
+def test_list_label(client, project):  # 137 AC11
+    ids = {label: create(client, project, label=label).json()["id"] for label in ("feature", "bug", None)}
+    assert {t["id"]: t["label"] for t in listed(client, project)} == {v: k for k, v in ids.items()}

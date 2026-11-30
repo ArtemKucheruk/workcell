@@ -38,6 +38,8 @@ def task_add(args):
         body["description_md"] = text
     if args.blocked_by is not None:  # 094 AC17
         body["blocked_by"] = args.blocked_by
+    if args.label is not None:  # 137 AC13: sent only when given
+        body["label"] = args.label
     project = project_at(main_checkout())
     if args.module is not None:
         body["module_id"] = module_id(project, args.module)

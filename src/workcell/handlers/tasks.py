@@ -56,6 +56,7 @@ def list_tasks(projects: ProjectsRepo, tasks: TasksRepo, rounds: RoundsRepo, rev
             additions=last.get("additions"), deletions=last.get("deletions"),
             run=latest_run(runs, t["id"]),
             blocked_by=blocked_by.get(t["id"], []), blocks=blocks.get(t["id"], []), module=module_ref(t),
+            label=t["label"],
         ))
     return items
 
@@ -87,7 +88,8 @@ def create_task(tasks: TasksRepo, projects: ProjectsRepo, rounds: RoundsRepo, re
     if body.module_id is not None:
         check_module(modules, project_id, body.module_id)
     position = tasks.bottom_position(project_id, status)
-    task_id = tasks.add(project_id, title, body.description_md, status, stage, position, now, body.module_id)
+    task_id = tasks.add(project_id, title, body.description_md, status, stage, position, now, body.module_id,
+                        body.label)  # 137 AC3
     tasks.add_event(task_id, actor, None, status, stage, now)
     for blocker_id in blockers:
         tasks.link(task_id, blocker_id)
@@ -105,7 +107,7 @@ def get_task(tasks: TasksRepo, rounds: RoundsRepo, reviews: ReviewsRepo, runs: R
         id=task["id"], title=task["title"], status=task["status"], stage=task["stage"], branch=task["branch"],
         rounds=round_summaries(rounds, reviews, task_id),
         decisions=[DecisionOut(**d) for d in reviews.task_decisions(task_id)],
-        run=latest_run(runs, task_id), module=module_ref(task), **links(tasks, task_id),
+        run=latest_run(runs, task_id), module=module_ref(task), label=task["label"], **links(tasks, task_id),
     )
 
 
@@ -153,20 +155,22 @@ def unblock(tasks: TasksRepo, task_id: int, blocker_id: int) -> TaskDeps:
 
 
 PATCH_GROUPS = ({"spec_md"}, {"stage"}, {"status", "position"}, {"title"}, {"description_md"},
-                {"title", "description_md"}, {"module_id"})
+                {"title", "description_md"}, {"module_id"}, {"label"})
 EDIT = {"title", "description_md"}
 
 
 def patch_task(tasks: TasksRepo, runs: RunsRepo, modules: ModulesRepo, task_id: int, body: TaskPatch) -> TaskPatched:
     """The spec, a stage (status from §5.2, actor orchestrator), a manual move (status and position,
     stage cleared, actor me, refused while a run is active), an edit (title and/or description, any status,
-    048 Q1–Q3), or 112's module (null clears it). One event per status or stage change."""
+    048 Q1–Q3), 112's module, or 137's label (null clears either). One event per status or stage change."""
     sent = body.model_fields_set
     if sent not in PATCH_GROUPS:
         raise Invalid("send exactly one of: spec_md, stage, status with position, title and/or description_md,"
-                      " or module_id")
+                      " module_id, or label")
     if sent == {"module_id"}:
         return set_module(tasks, modules, task_id, body.module_id)
+    if sent == {"label"}:
+        return set_label(tasks, task_id, body.label)
     if any(getattr(body, key) is None for key in sent):
         raise Invalid(f"{', '.join(sorted(sent))} must not be null")
     title = None if body.title is None else body.title.strip()
@@ -206,6 +210,16 @@ def set_module(tasks: TasksRepo, modules: ModulesRepo, task_id: int, module_id: 
     if module_id is not None:
         check_module(modules, task["project_id"], module_id)
     tasks.set_module(task_id, module_id, now)
+    return TaskPatched(id=task_id, status=task["status"], stage=task["stage"])
+
+
+def set_label(tasks: TasksRepo, task_id: int, label: str | None) -> TaskPatched:
+    """137 AC6, AC7: feature, bug, or none. Q4: as with 112's module, updated_at moves and no event is written."""
+    now = tasks.lock()
+    task = tasks.get(task_id)
+    if task is None:
+        raise NotFound()
+    tasks.set_label(task_id, label, now)
     return TaskPatched(id=task_id, status=task["status"], stage=task["stage"])
 
 

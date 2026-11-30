@@ -143,8 +143,17 @@ def test_task_add_module_docs():  # 112 AC26
     for text in ("--module NAME", "GET /api/projects/{id}/modules",
                  "fctl: no module nope in api-server; known: backend, frontend", "known: none"):
         assert text in add, text
-    assert "Status: in_progress · agent_review\nModule: backend\n" in section("show")
+    assert "Status: in_progress · agent_review\nLabel: feature\nModule: backend\n" in section("show")  # 137 Q3
     assert "`Module: <name>`" in section("show")
+
+
+def test_task_label_docs():  # 137 AC16
+    add = section("task add")
+    assert '[--module NAME] [--label feature|bug] [--run]' in add
+    assert "- `--label feature|bug`:" in add and "`label`" in add
+    show = section("show")
+    assert "`Label: feature` or `Label: bug`" in show
+    assert "Status: in_progress · agent_review\nLabel: feature\n" in show
 
 
 def test_preview_skill_and_worktree_lines():  # 127 AC8

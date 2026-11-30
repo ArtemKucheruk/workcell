@@ -1111,15 +1111,15 @@ fctl import task-12.zip
 ## fctl task add
 
 Adds a task to the bottom of the current repo's Backlog, with an optional markdown description,
-the tasks it waits on, and its module, and with `--run` starts a factory run on it. With `--module`
-it first reads the project's modules with `GET /api/projects/{id}/modules`. Then it calls
-`POST /api/projects/{id}/tasks` with `title` and, when given, `description_md`, `blocked_by`, and
-`module_id`, then with `--run` `POST /api/tasks/{id}/run`.
+the tasks it waits on, its module, and its label, and with `--run` starts a factory run on it. With
+`--module` it first reads the project's modules with `GET /api/projects/{id}/modules`. Then it calls
+`POST /api/projects/{id}/tasks` with `title` and, when given, `description_md`, `blocked_by`,
+`module_id`, and `label`, then with `--run` `POST /api/tasks/{id}/run`.
 
 **Synopsis**
 
 ```
-fctl task add "title" [--description TEXT] [--blocked-by IDS] [--module NAME] [--run]
+fctl task add "title" [--description TEXT] [--blocked-by IDS] [--module NAME] [--label feature|bug] [--run]
 ```
 
 **Arguments and flags**
@@ -1135,6 +1135,8 @@ fctl task add "title" [--description TEXT] [--blocked-by IDS] [--module NAME] [-
 - `--module NAME`: the project's module the task belongs to, for example `frontend`, matched in any
   case after trimming. Create modules on the project's Modules page; change a task's module on its
   task page. Without the flag the task has no module.
+- `--label feature|bug`: the kind of work, `feature` or `bug`, exactly as written. Any other value is
+  a usage error that lists the two, before any request. Without the flag the task has no label.
 - `--run`: then start a factory run on it, as `fctl run <id>` does.
 
 **Stdin**
@@ -2114,6 +2116,7 @@ Markdown. With no flag, the project context comes first, as `## Project context`
 context set with `fctl context set`, then each card of the project's Context page in its order,
 as `### <title>` and its text, a group's cards under it as `#### <title>`. It is left out when
 the pinned context is blank and there are no cards. Then the task's heading and status, a
+`Label: feature` or `Label: bug` line when the task has a label (none without one), a
 `Module: <name>` line when the task has a module (none without one), `Worktree: <path>` and
 `Branch: <branch>` lines when the task has a worktree (none for a `/factory-submit` task or one
 that has never run; `--round` and `--feedback` show them too), the description, the spec
@@ -2122,6 +2125,7 @@ that has never run; `--round` and `--feedback` show them too), the description, 
 ```
 # #12 Rate-limit login endpoint
 Status: in_progress · agent_review
+Label: feature
 Module: backend
 Worktree: /code/api/.claude/worktrees/12-rate-limit-login
 Branch: factory/12-rate-limit-login

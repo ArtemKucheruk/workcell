@@ -443,6 +443,26 @@ def test_context_no_worktree_lines(client, project, ctx):  # 127 AC2: a /factory
         assert "Worktree:" not in text and "Branch:" not in text, query
 
 
+@pytest.mark.parametrize("label", ["feature", "bug"])
+def test_context_label_line(client, project, ctx, label):  # 137 AC15, Q3: after Status, before Module, every view
+    task, _, r2 = ctx
+    mid = sql("INSERT INTO modules (project_id, name, description_md, created_at) VALUES (?, 'backend', '', ?)"
+              " RETURNING id", (project, OLD))[0][0]
+    sql("UPDATE tasks SET module_id = ?, label = ? WHERE id = ?", (mid, label, task))
+    add_decision(task, r2, "me", "CHANGES_REQUESTED", "Make it configurable.")
+    for query in ("", "?round=1", "?feedback=1"):
+        assert context(client, task, query).text.startswith(
+            f"# #{task} Rate-limit login endpoint\nStatus: in_progress · agent_review\nLabel: {label}\n"
+            f"Module: backend\n{WHERE}\n## Description\n"), query
+
+
+def test_context_no_label_line(client, ctx):  # 137 AC15: no label, no line
+    task, _, r2 = ctx
+    add_decision(task, r2, "me", "CHANGES_REQUESTED", "Make it configurable.")
+    for query in ("", "?round=1", "?feedback=1"):
+        assert "Label:" not in context(client, task, query).text, query
+
+
 def test_context_worktree_lines_every_view(client, ctx):  # 127 AC3: --round and --feedback share the header
     task, _, r2 = ctx
     add_decision(task, r2, "me", "CHANGES_REQUESTED", "Make it configurable.")

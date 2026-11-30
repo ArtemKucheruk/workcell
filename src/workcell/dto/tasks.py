@@ -8,6 +8,7 @@ from .rounds import RoundBody, RoundSummary
 # 035 Q7: Literals, not the domain enums, so a bad value's 422 keeps type "literal_error"
 Stage = Literal["spec", "build", "agent_review", "approval", "rework", "human_review", "escalated"]
 Status = Literal["backlog", "in_progress", "review", "done"]
+Label = Literal["feature", "bug"]  # 137 Q1: a bad one gets the same literal_error 422
 
 
 class TaskBody(BaseModel):
@@ -16,6 +17,7 @@ class TaskBody(BaseModel):
     submit: RoundBody | None = None
     blocked_by: list[int] = []  # 094 AC10: the tasks it waits on, each stored once
     module_id: int | None = None  # 112 AC11: one of the project's modules; omitted or null = none
+    label: Label | None = None  # 137 AC3, AC4: omitted or null = none
 
 
 class Dep(BaseModel):
@@ -45,6 +47,7 @@ class TaskPatch(BaseModel):
     title: str | None = None  # 048 Q1: the board's Edit, either or both
     description_md: str | None = None
     module_id: int | None = None  # 112 AC13, Q4: alone; a sent null clears the module
+    label: Label | None = None  # 137 AC6, AC7, Q2: alone; a sent null clears the label
 
     @field_validator("title", "description_md")
     @classmethod
@@ -70,6 +73,7 @@ class TaskItem(TaskDeps):
     deletions: int | None
     run: RunOut | None
     module: ModuleRef | None  # 112 AC14
+    label: str | None  # 137 AC3, AC11, AC12
 
 
 class DecisionOut(BaseModel):
@@ -90,6 +94,7 @@ class TaskOut(TaskDeps):
     decisions: list[DecisionOut]
     run: RunOut | None
     module: ModuleRef | None  # 112 AC14
+    label: str | None  # 137 AC3, AC11, AC12
 
 
 class TaskCreated(BaseModel):

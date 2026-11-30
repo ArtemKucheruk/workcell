@@ -58,6 +58,8 @@ def init() -> None:
             conn.execute("ALTER TABLE tasks ADD COLUMN pr_url TEXT")
         if "module_id" not in {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}:  # 112 AC2: the same
             conn.execute("ALTER TABLE tasks ADD COLUMN module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL")
+        if "label" not in {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}:  # 137 AC2: the same
+            conn.execute("ALTER TABLE tasks ADD COLUMN label TEXT CHECK (label IN ('feature','bug'))")
         # 096: one run per task replaces the global one-run index; each run remembers its account (Q5)
         conn.execute("DROP INDEX IF EXISTS one_active_run")
         if "account_id" not in {row[1] for row in conn.execute("PRAGMA table_info(runs)")}:

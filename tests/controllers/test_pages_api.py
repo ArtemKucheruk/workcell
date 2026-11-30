@@ -1351,9 +1351,17 @@ def test_board_card(client, project):  # AC9
         "waiting": False, "escalated": False, "stalled": False, "branch": None, "description_md": "",
         "blocked": False, "blocked_by": [], "blocks": [],  # 094 AC15
         "module": None,  # 112 AC14
+        "label": None,  # 137 AC12
         "imported_from": None,  # 130 AC11
     }
     assert [found[bare][k] for k in ("round", "verdicts", "additions", "deletions", "run", "started_at")] == [None] * 6
+
+
+def test_board_card_label(client, project):  # 137 AC12
+    feature, bug, plain = add_task(project), add_task(project, status="review", stage="human_review"), add_task(project)
+    sql("UPDATE tasks SET label = 'feature' WHERE id = ?", (feature,))
+    sql("UPDATE tasks SET label = 'bug' WHERE id = ?", (bug,))
+    assert {i: c["label"] for i, c in cards(client, project).items()} == {feature: "feature", bug: "bug", plain: None}
 
 
 def test_board_project_facts(client):  # 042 BE1
@@ -1391,7 +1399,7 @@ def test_task_list_keys(client, project):  # 042 BE4: the card's branch and posi
     review_task(project, branch="factory/12-x")
     [item] = api(client, f"/api/projects/{project}/tasks")
     assert set(item) == {"id", "title", "status", "stage", "round", "verdicts", "additions", "deletions", "run",
-                         "blocked", "blocked_by", "blocks", "module"}  # 094 AC8, 112 AC14
+                         "blocked", "blocked_by", "blocks", "module", "label"}  # 094 AC8, 112 AC14, 137 AC11
 
 
 def link(task_id, *blockers):
