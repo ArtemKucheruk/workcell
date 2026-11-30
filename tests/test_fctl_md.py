@@ -14,7 +14,8 @@ REPO = Path(__file__).resolve().parents[1]
 FCTL_MD = REPO / "src" / "workcell" / "fctl.md"
 LABELS = ("**Synopsis**", "**Arguments and flags**", "**Stdin**", "**Output**", "**Exit codes and errors**",
           "**Called by**", "**Example**")
-STDIN = ("context set", "submit", "spec", "verdict", "comment", "decide", "task add")  # 060 BE7: task add
+STDIN = ("context set", "submit", "spec", "verdict", "comment", "decide", "task add",  # 060 BE7: task add
+         "workflow set")  # 121 AC21
 
 
 def walk(parser: argparse.ArgumentParser, words: tuple = ()) -> dict[str, argparse.ArgumentParser]:
@@ -237,6 +238,20 @@ def test_automation_run_section():  # 102 AC22; the parametrized tests above che
     doc = (REPO / "docs" / "claude-code.md").read_text()
     commands = doc[doc.index("### 7.2 Commands"):doc.index("### 7.3")]
     assert "| `fctl automation run <id> [--account <id\\|email>]`" in commands
+
+
+WORKFLOW_SUBS = ("list", "templates", "show", "add", "set", "delete")
+
+
+def test_workflow_commands_documented():  # 121 AC21, AC22: the parser, fctl.md, commands.md, and the skill agree
+    assert {w for w in COMMANDS if w.startswith("workflow ")} == {f"workflow {s}" for s in WORKFLOW_SUBS}
+    assert "workflow" not in COMMANDS
+    commands = (REPO / "docs" / "fctl_docs" / "commands.md").read_text()
+    skill = (REPO / "src" / "workcell" / "global_skills" / "fctl" / "SKILL.md").read_text()
+    for sub in WORKFLOW_SUBS:
+        assert f"\n### fctl workflow {sub}\n" in commands, sub
+        assert f"fctl workflow {sub}" in skill, sub
+    assert "fctl workflow set 7 --graph - < .fctl/graph.json" in section("workflow set")
 
 
 def test_seed_section_and_home():  # 038 AC37; the parametrized tests above check its labels and sh example

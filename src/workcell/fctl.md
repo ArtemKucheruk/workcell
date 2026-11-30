@@ -1577,6 +1577,331 @@ fctl automation run 7
 fctl automation run 7 --account b@y
 ```
 
+## fctl workflow list
+
+Lists the current repo's workflows and automations, as on its Workflows page. Looks up the project,
+then calls `GET /api/projects/{id}/factories`.
+
+**Synopsis**
+
+```
+fctl workflow list
+```
+
+It needs the repo: any subdirectory or worktree of the connected checkout.
+
+**Arguments and flags**
+
+none
+
+**Stdin**
+
+none
+
+**Output**
+
+One line per design, by name then id, across both kinds: id, kind, name, node count (the start and
+conditions included), and when it was last saved.
+
+```
+#7 workflow default · 10 nodes · updated 2026-10-21T09:30:00Z
+#9 automation Security audit · 4 nodes · updated 2026-10-22T07:00:00Z
+```
+
+With none: `No workflows or automations in api`.
+
+**Exit codes and errors**
+
+- `fctl: not inside a git repository: <cwd>`, exit `1`.
+- `fctl: 404 no project at <path>; in that repo, run fctl connect --workspace <name>, …`, exit `1`.
+
+See [Exit codes and errors](#exit-codes-and-errors) for the rest.
+
+**Called by**
+
+me, or a Claude Code session on my behalf. A run can't call it.
+
+**Example**
+
+```sh
+fctl workflow list
+```
+
+## fctl workflow templates
+
+Lists the templates a new workflow or automation can start from. Calls `GET /api/factory-templates`.
+
+**Synopsis**
+
+```
+fctl workflow templates
+```
+
+It works from any directory.
+
+**Arguments and flags**
+
+none
+
+**Stdin**
+
+none
+
+**Output**
+
+One line per template, Standard first: its key (what `fctl workflow add --template` takes), the kind
+whose section offers it, its name, and its one-line description.
+
+```
+standard (workflow) Standard: Spec, build, then security, UX, UI, and code review, then an approver
+security-audit (automation) Security audit: …
+```
+
+**Exit codes and errors**
+
+See [Exit codes and errors](#exit-codes-and-errors).
+
+**Called by**
+
+me, or a Claude Code session on my behalf.
+
+**Example**
+
+```sh
+fctl workflow templates
+```
+
+## fctl workflow show
+
+Prints a workflow or automation, its graph included, as JSON. Calls `GET /api/factories/{id}`.
+
+**Synopsis**
+
+```
+fctl workflow show <id>
+```
+
+Factory ids are global, so it works from any directory.
+
+**Arguments and flags**
+
+- `<id>`: the workflow or automation, its id in `fctl workflow list` (`/projects/3/factories/7` is `7`).
+  Not a number: a usage error, exit `2`.
+
+**Stdin**
+
+none
+
+**Output**
+
+The API's `<Factory>`, indented by 2, non-ASCII kept as is: `id`, `project_id`, `name`, `kind`,
+`graph` (`nodes` and `edges`), `created_at`, `updated_at`. It goes back into
+`fctl workflow set <id> --graph -` unchanged.
+
+```
+{
+  "id": 7,
+  "project_id": 3,
+  "name": "default",
+  "kind": "workflow",
+  "graph": {
+    "nodes": [ … ],
+    "edges": [ … ]
+  },
+  …
+}
+```
+
+**Exit codes and errors**
+
+- `fctl: 404 Factory #99 not found`, exit `1`.
+
+See [Exit codes and errors](#exit-codes-and-errors) for the rest.
+
+**Called by**
+
+me, or a Claude Code session on my behalf.
+
+**Example**
+
+```sh
+fctl workflow show 7 > .fctl/graph.json
+```
+
+## fctl workflow add
+
+Adds a workflow or automation to the current repo's project, like **+ New workflow** and
+**+ New automation**. Looks up the project, then calls `POST /api/projects/{id}/factories` with
+`{"name": …}` plus `kind` and `template` only when given.
+
+**Synopsis**
+
+```
+fctl workflow add "name" [--kind workflow|automation] [--template KEY]
+```
+
+It needs the repo.
+
+**Arguments and flags**
+
+- `"name"`: its name, trimmed by the app; unique in the project.
+- `--kind workflow|automation`: `workflow` runs on board tasks, `automation` on the repo with no
+  task. Default (left out): `workflow`. The kind is fixed once made. Anything else: a usage error.
+- `--template KEY`: the template to start from, a key from
+  [fctl workflow templates](#fctl-workflow-templates). Default (left out): `standard`.
+
+**Stdin**
+
+none
+
+**Output**
+
+```
+Added workflow #9 Nightly to api → http://127.0.0.1:4545/projects/3/factories/9
+```
+
+**Exit codes and errors**
+
+- `fctl: 409 factory Nightly already exists`, exit `1`.
+- `fctl: 422 name must not be blank`, exit `1`.
+- `fctl: 422 unknown template nightly: use standard, bug-fix, security-audit, ml-experiment, or test-coverage`, exit `1`.
+- `fctl: not inside a git repository: <cwd>` and `fctl: 404 no project at <path>; …`, exit `1`.
+- A `--kind` other than `workflow` or `automation`: a usage error, nothing sent, exit `2`.
+
+See [Exit codes and errors](#exit-codes-and-errors) for the rest.
+
+**Called by**
+
+me, or a Claude Code session on my behalf.
+
+**Example**
+
+```sh
+fctl workflow add "Nightly audit" --kind automation --template security-audit
+```
+
+## fctl workflow set
+
+Renames a workflow or automation, and/or replaces its whole graph (the designer's **Save**). Calls
+`PUT /api/factories/{id}` with `name`, `graph`, or both, in one request.
+
+**Synopsis**
+
+```
+fctl workflow set <id> [--name N] [--graph -]
+```
+
+Factory ids are global, so it works from any directory. One of `--name` and `--graph` is needed.
+
+**Arguments and flags**
+
+- `<id>`: the workflow or automation.
+- `--name N`: its new name.
+- `--graph -`: read the new graph from stdin. `-` is the only value: write the JSON to a file and
+  redirect it, or use a heredoc.
+
+**Stdin**
+
+With `--graph -`: a JSON object. A whole `fctl workflow show` output works as it is (its `graph` is
+sent); any other object is sent as the graph (`{"nodes": [...], "edges": [...]}`). It replaces the
+graph whole: start from `show`, not from scratch. Not read without `--graph`.
+
+**Output**
+
+```
+Saved #7 Nightly (workflow, 10 nodes)
+```
+
+**Exit codes and errors**
+
+- Neither `--name` nor `--graph`: `fctl workflow set: error: pass --name, --graph -, or both`, exit `2`.
+- `--graph` with anything but `-`: a usage error, exit `2`.
+- `fctl: graph is empty; pipe the JSON on stdin with --graph -`: nothing on stdin, exit `1`.
+- `fctl: graph is not a JSON object: <reason>`: stdin isn't JSON, or isn't an object, exit `1`.
+  Neither sends a request.
+- `fctl: 404 Factory #99 not found`, exit `1`.
+- `fctl: 409 factory Nightly already exists`: another design of the project has that name, exit `1`.
+- `fctl: 422 graph needs exactly one start node, not 0`, or another graph rule; a shape error prints
+  FastAPI's list detail as JSON, exit `1`. Nothing is saved.
+
+See [Exit codes and errors](#exit-codes-and-errors) for the rest.
+
+**Called by**
+
+me, or a Claude Code session on my behalf.
+
+**Example**
+
+```sh
+fctl workflow set 7 --name "Nightly"
+fctl workflow show 7 > .fctl/graph.json    # edit it, then:
+fctl workflow set 7 --graph - < .fctl/graph.json
+fctl workflow set 7 --graph - <<'EOF'
+{"nodes": [{"id": "start", "type": "start"}], "edges": []}
+EOF
+```
+
+## fctl workflow delete
+
+Deletes a workflow or automation, like its **Delete** on the Workflows page. Calls
+`GET /api/factories/{id}` for its name and kind, asks to confirm, then calls `DELETE /api/factories/{id}`.
+The design goes from the app, and an automation's schedule with it; its runs stay, as do the files
+in the repo.
+
+**Synopsis**
+
+```
+fctl workflow delete <id> [--yes]
+```
+
+Factory ids are global, so it works from any directory.
+
+**Arguments and flags**
+
+- `<id>`: the workflow or automation.
+- `--yes`: delete without asking. Off a terminal (a script, a pipe, a Claude Code session) it is
+  required.
+
+**Stdin**
+
+On a terminal without `--yes`, one line: the answer to the prompt. `y` or `yes`, in any case, deletes;
+anything else or end of input keeps it. With `--yes` stdin isn't read.
+
+**Output**
+
+Without `--yes`, the prompt first:
+
+```
+Delete workflow #7 Nightly?
+This removes the factory's design from the app. Files in the repo, such as the ones Create factory wrote, stay.
+An automation's schedule goes with it; its runs stay in the app.
+Delete? [y/N] y
+```
+
+Then:
+
+```
+Deleted workflow #7 Nightly
+```
+
+**Exit codes and errors**
+
+- `fctl: not a terminal; pass --yes to delete #7 without asking`: no request is made, exit `1`.
+- `fctl: not deleted`: the prompt was answered with anything but `y`, exit `1`.
+- `fctl: 404 Factory #99 not found`: from the name lookup; nothing is deleted, exit `1`.
+
+See [Exit codes and errors](#exit-codes-and-errors) for the rest.
+
+**Called by**
+
+me. A Claude Code session runs it only when I ask for the delete.
+
+**Example**
+
+```sh
+fctl workflow delete 7 --yes
+```
+
 ## fctl rework
 
 Requests changes on a task in review, with a note: my **Request changes**. Calls
