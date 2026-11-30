@@ -6,6 +6,7 @@ import pytest
 from conftest import sql
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 OLD = "2026-01-01T00:00:00Z"
 REVIEWERS = ("security", "ux", "ui", "code")
 TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")

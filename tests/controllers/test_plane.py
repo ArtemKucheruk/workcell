@@ -12,6 +12,7 @@ from controllers.test_reviews import task_with_rounds
 from workcell.handlers import plane as handler
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 BASE = "/api/v1/workspaces/acme/projects/p-1/"
 T = "2026-01-01T00:00:00Z"
 

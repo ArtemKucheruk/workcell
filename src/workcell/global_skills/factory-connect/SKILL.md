@@ -21,8 +21,10 @@ git command that writes.
    fctl connect --workspace "<workspace>" --test-cmd "<test command>"
    ```
    Quote both values for the shell.
-4. Show me the line fctl prints, `Connected <name> (<workspace>) → <url>`. Running it again
-   updates the project, e.g. with a new test command.
+4. Show me the lines fctl prints: `Connected <name> (<workspace>) → <url>`, and for a new
+   project the `Context:` line after it. It says whether the repo's `CLAUDE.md` became a context
+   card, or which Backlog task connect added to write one. Running it again updates the project,
+   e.g. with a new test command, and prints no `Context:` line.
 
 `can't reach … — is "fctl serve" running?` → ask me to start `fctl serve`. Don't start it
 yourself.

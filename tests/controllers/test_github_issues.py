@@ -13,6 +13,7 @@ from workcell import config
 from .test_pull_requests import LOGGED_OUT, between, gh, gh_missing  # noqa: F401 (gh is the fixture)
 
 H = {"X-Requested-By": "fctl"}
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 URL = "https://github.com/o/r.git"
 DOCKER = " (the backend image has no gh login; sync issues from the app on your host)"
 T = "2026-01-01T00:00:00Z"

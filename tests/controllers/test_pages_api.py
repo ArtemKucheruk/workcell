@@ -26,6 +26,8 @@ from workcell.handlers import factory_import, pages
 from workcell.server.app import create_app
 from workcell.server.deps import get_git
 
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
+
 PRO = '{"authMethod":"claude.ai","subscriptionType":"pro"}'
 PRO_EMAIL = '{"authMethod":"claude.ai","subscriptionType":"pro","email":"artem@example.com"}'
 APP_PY = "diff --git a/app.py b/app.py\nnew file mode 100644\n--- /dev/null\n+++ b/app.py\n@@ -0,0 +1 @@\n+x = 1\n"

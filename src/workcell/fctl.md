@@ -800,6 +800,16 @@ none
 Connected api-server (personal) → http://127.0.0.1:4545/projects/3
 ```
 
+A new project gets a `Context:` line next, saying what connect did with the repo's root `CLAUDE.md`.
+Taken, it became a context card. Missing, refused by the Add from path rules (`.md`, UTF-8, at
+most 16 KB), or a symlink to a file outside the repo, connect added a Backlog task asking for one. A reconnect prints no `Context:` line.
+
+```
+Context: added CLAUDE.md
+Context: no CLAUDE.md; added #12 Finish setting up project context
+Context: CLAUDE.md not taken (/path/to/api-server/CLAUDE.md: card over 16 KB); added #12 Finish setting up project context
+```
+
 With a `factory/board.json` or `factory/backlog.md`, a second line counts the sync's tasks: new
 ones, ones that were there already, and `backlog.md` lines it skipped:
 

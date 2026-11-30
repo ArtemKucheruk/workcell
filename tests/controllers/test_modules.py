@@ -5,6 +5,7 @@ from conftest import sql
 
 from .test_projects import H, connect
 
+pytestmark = pytest.mark.usefixtures("no_connect_context")  # 126
 ZERO = {"backlog": 0, "in_progress": 0, "review": 0, "done": 0}
 
 

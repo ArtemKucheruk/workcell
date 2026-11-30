@@ -19,11 +19,23 @@ def connect(args):
     }
     project = api("POST", "/api/projects/connect", body)
     print(f"Connected {body['name']} ({args.workspace.strip()}) → {project['url']}")
+    if line := context_line(project.get("context")):
+        print(line)
     # 058 Q13: only for the files a sync reads, so an unrelated factory/ folder doesn't fail connect
     if any(os.path.isfile(os.path.join(main, "factory", name)) for name in ("board.json", "backlog.md")):
         out = api("POST", f"/api/projects/{project['id']}/import-factory", {})
         new = sum(j["created"] for j in out["imported"])
         print(f"Synced factory/: {new} new, {len(out['imported']) - new} updated, {out['skipped']} skipped")
+
+
+def context_line(context: dict | None) -> str | None:
+    """126 AC8–AC10: what connect did with CLAUDE.md; nothing on a reconnect."""
+    if not context:
+        return None
+    if context["item_id"] is not None:
+        return "Context: added CLAUDE.md"
+    why = f"CLAUDE.md not taken ({context['reason']})" if context["reason"] else "no CLAUDE.md"
+    return f"Context: {why}; added #{context['task_id']} Finish setting up project context"
 
 
 def project_at(main: str) -> dict:

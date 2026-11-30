@@ -3,8 +3,10 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import git, sql
+from conftest import git, sql, write
 
+from workcell.handlers import projects as projects_handler
+from workcell.lib.context_file import derive
 from workcell.lib.markdown import render
 from workcell.server.deps import get_git
 
@@ -51,7 +53,8 @@ def test_connect_creates_workspace_and_project(client):  # AC3
     r = client.post("/api/projects/connect", json=body(), headers=H)
     assert r.status_code == 200
     pid = r.json()["id"]
-    assert r.json() == {"id": pid, "created": True, "url": f"http://127.0.0.1:4545/projects/{pid}"}
+    assert r.json() == {"id": pid, "created": True, "url": f"http://127.0.0.1:4545/projects/{pid}",
+                        "context": {"item_id": None, "task_id": 1, "reason": None}}  # 126: /code/api has no CLAUDE.md
     assert [name for (name,) in sql("SELECT name FROM workspaces")] == ["personal"]
     [row] = sql("SELECT id, workspace_id, path, name, remote_url, default_branch, test_cmd,"
                 " factory_version, created_at FROM projects")
@@ -185,6 +188,162 @@ def test_factory_legacy_until_committed(client, repo):  # 059 BE5, Q2
     assert SKILL in create_factory(client, repo, overwrite=True)["written"]
     assert "fctl stage" in (repo / SKILL).read_text()
     assert factory(client, repo) == "legacy"
+
+
+# --- 126: connect adds the repo's CLAUDE.md as a card, or a setup task ------------------------
+
+CLAUDE = "# api\n\nThe API server.\n\n## Stack\n- Python\n"
+SETUP = "Finish setting up project context"
+
+
+def items_of(pid):
+    return sql("SELECT id, kind, parent_id, title, description, content_md, source_path FROM context_items"
+               " WHERE project_id = ?", (pid,))
+
+
+def tasks_of(pid):
+    return sql("SELECT id, title, description_md, status, stage, position FROM tasks WHERE project_id = ?", (pid,))
+
+
+def connect_repo(client, repo):
+    return connect(client, path=str(repo))
+
+
+def test_connect_adds_claude_md_card(client, repo):  # 126 AC1, AC7
+    write(repo, {"CLAUDE.md": CLAUDE})
+    out = connect_repo(client, repo)
+    [item] = items_of(out["id"])
+    assert out["context"] == {"item_id": item[0], "task_id": None, "reason": None}
+    assert item[1:] == ("item", None, *derive(CLAUDE, "CLAUDE.md"), CLAUDE, str(repo / "CLAUDE.md"))
+    assert tasks_of(out["id"]) == []
+
+
+@pytest.mark.parametrize("folder", [False, True])
+def test_connect_without_claude_md_adds_task(client, repo, folder):  # 126 AC2, AC7
+    if folder:
+        (repo / "CLAUDE.md").mkdir()
+    out = connect_repo(client, repo)
+    assert items_of(out["id"]) == []
+    [task] = tasks_of(out["id"])
+    assert out["context"] == {"item_id": None, "task_id": task[0], "reason": None}
+    assert (task[1], task[3], task[4], task[5]) == (SETUP, "backlog", None, 1.0)
+    assert sql("SELECT actor, from_status, to_status, stage FROM events WHERE task_id = ?",
+               (task[0],)) == [("app", None, "backlog", None)]
+
+
+def test_connect_setup_task_description(client, repo):  # 126 AC3
+    out = connect_repo(client, repo)
+    [task] = tasks_of(out["id"])
+    text = task[2]
+    assert "`CLAUDE.md` at the repo root" in text
+    for topic in ("stack", "test command", "layout", "conventions"):
+        assert topic in text
+    assert "merged" in text and "Context page" in text and "**Add from path**" in text
+    assert '"Stack and conventions"' in text
+    assert "wasn't taken" not in text
+
+
+def refused(client, repo, reason_part):
+    out = connect_repo(client, repo)
+    assert items_of(out["id"]) == []
+    [task] = tasks_of(out["id"])
+    assert task[1] == SETUP and task[3] == "backlog"
+    reason = out["context"]["reason"]
+    assert out["context"] == {"item_id": None, "task_id": task[0], "reason": reason}
+    assert reason_part in reason
+    assert f"CLAUDE.md exists but wasn't taken: {reason}" in task[2]
+    return reason
+
+
+def test_connect_claude_md_too_large(client, repo):  # 126 AC4
+    write(repo, {"CLAUDE.md": "x" * 16385})
+    assert refused(client, repo, "card over 16 KB") == f"{repo / 'CLAUDE.md'}: card over 16 KB"
+
+
+def test_connect_claude_md_exactly_16_kb(client, repo):  # 126 AC1: the cap itself passes
+    write(repo, {"CLAUDE.md": "x" * 16384})
+    assert connect_repo(client, repo)["context"]["item_id"] is not None
+
+
+def test_connect_claude_md_not_utf8(client, repo):  # 126 AC5
+    write(repo, {"CLAUDE.md": b"# \xff\xfe\n"})
+    assert refused(client, repo, "not UTF-8") == f"{repo / 'CLAUDE.md'}: not UTF-8"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_connect_claude_md_unreadable(client, repo):  # 126 AC5: the OS error's text
+    write(repo, {"CLAUDE.md": CLAUDE})
+    (repo / "CLAUDE.md").chmod(0)
+    try:
+        assert refused(client, repo, "Permission denied") == f"{repo / 'CLAUDE.md'}: Permission denied"
+    finally:
+        (repo / "CLAUDE.md").chmod(0o644)
+
+
+def test_connect_claude_md_symlink_inside_repo(client, repo):  # 126 Q3: followed, source_path the link's
+    write(repo, {"docs/agents.md": CLAUDE})
+    (repo / "CLAUDE.md").symlink_to("docs/agents.md")
+    out = connect_repo(client, repo)
+    [item] = items_of(out["id"])
+    assert (item[5], item[6]) == (CLAUDE, str(repo / "CLAUDE.md"))
+
+
+def test_connect_claude_md_symlink_outside_repo(client, repo, tmp_path):  # 126 round 1 security: never read
+    secret = tmp_path / "credentials"
+    secret.write_text("aws_secret_access_key = SECRET\n")
+    (repo / "CLAUDE.md").symlink_to(secret)
+    reason = refused(client, repo, "links outside the repo")
+    assert reason == f"{repo / 'CLAUDE.md'}: links outside the repo"
+    assert sql("SELECT COUNT(*) FROM tasks WHERE description_md LIKE '%SECRET%'") == [(0,)]
+
+
+def counts(pid):
+    return sql("SELECT (SELECT COUNT(*) FROM context_items WHERE project_id = ?),"
+               " (SELECT COUNT(*) FROM tasks WHERE project_id = ?)", (pid, pid))[0]
+
+
+def test_reconnect_with_card_adds_nothing(client, repo):  # 126 AC6, AC7
+    write(repo, {"CLAUDE.md": CLAUDE})
+    pid = connect_repo(client, repo)["id"]
+    again = connect_repo(client, repo)
+    assert (again["created"], again["context"]) == (False, None)
+    assert counts(pid) == (1, 0)
+    sql("DELETE FROM context_items")
+    (repo / "CLAUDE.md").unlink()
+    assert connect_repo(client, repo)["context"] is None
+    assert counts(pid) == (0, 0)
+
+
+def test_reconnect_with_task_adds_nothing(client, repo):  # 126 AC6, AC7
+    pid = connect_repo(client, repo)["id"]
+    write(repo, {"CLAUDE.md": CLAUDE})  # added since
+    again = connect_repo(client, repo)
+    assert (again["created"], again["context"]) == (False, None)
+    assert counts(pid) == (0, 1)
+    [(task_id,)] = sql("SELECT id FROM tasks")
+    assert client.delete(f"/api/tasks/{task_id}", headers=H).status_code == 204
+    assert connect_repo(client, repo)["context"] is None
+    assert counts(pid) == (0, 0)
+
+
+@pytest.mark.parametrize("with_file", [True, False])
+def test_connect_context_is_one_transaction(client, repo, monkeypatch, with_file):  # 126 AC11
+    if with_file:
+        write(repo, {"CLAUDE.md": CLAUDE})
+    before = sorted(p.name for p in repo.iterdir())
+
+    def boom(**kwargs):
+        raise RuntimeError("boom")
+
+    # fails after the project and its card, or its task and event, are inserted, so all of them must roll back
+    monkeypatch.setattr(projects_handler, "ConnectContext", boom)
+    with pytest.raises(RuntimeError):
+        client.post("/api/projects/connect", json=body(path=str(repo)), headers=H)
+    assert sql("SELECT (SELECT COUNT(*) FROM workspaces), (SELECT COUNT(*) FROM projects),"
+               " (SELECT COUNT(*) FROM context_items), (SELECT COUNT(*) FROM tasks),"
+               " (SELECT COUNT(*) FROM events)") == [(0, 0, 0, 0, 0)]
+    assert sorted(p.name for p in repo.iterdir()) == before  # nothing written to the repo
+    assert git(repo, "status", "--porcelain") == ("?? CLAUDE.md" if with_file else "")
 
 
 # --- 034: one transaction per handler call, adapters through Depends --------------------

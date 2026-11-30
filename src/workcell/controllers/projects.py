@@ -10,13 +10,14 @@ from ..dto.projects import ConnectBody, ConnectOut, ContextBody, ContextOut, Pro
 from ..handlers import github_issues
 from ..handlers import plane as plane_handler
 from ..handlers import projects as handler
-from ..server.deps import GitAdapter, PlaneAdapter, Projects, Runs, Tasks, Workspaces, transaction
+from ..server.deps import ContextItems, GitAdapter, PlaneAdapter, Projects, Runs, Tasks, Workspaces, transaction
 
 router = APIRouter()
 
 
 @router.post("/api/projects/connect")
-def connect_project(body: ConnectBody, request: Request, workspaces: Workspaces, projects: Projects) -> ConnectOut:
+def connect_project(body: ConnectBody, request: Request, workspaces: Workspaces, projects: Projects,
+                    items: ContextItems, tasks: Tasks) -> ConnectOut:
     workspace, name, branch = body.workspace.strip(), body.name.strip(), body.default_branch
     if not os.path.isabs(body.path):
         raise HTTPException(422, "path must be absolute")
@@ -27,7 +28,7 @@ def connect_project(body: ConnectBody, request: Request, workspaces: Workspaces,
     if not branch or branch.startswith("-"):  # it becomes a git argument
         raise HTTPException(422, "default_branch must be non-empty and not start with '-'")
     body = body.model_copy(update={"workspace": workspace, "name": name})
-    return handler.connect(workspaces, projects, body, str(request.base_url))
+    return handler.connect(workspaces, projects, items, tasks, body, str(request.base_url))
 
 
 @router.get("/api/projects")

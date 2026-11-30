@@ -100,11 +100,17 @@ Use the `/factory-connect <workspace>` skill if it's installed. By hand, from in
 ```sh
 fctl connect --workspace "personal" --test-cmd "uv run pytest -q"
 # Connected api-server (personal) → http://127.0.0.1:4545/projects/3
+# Context: added CLAUDE.md
 ```
 
 The test command is the one command that runs the whole suite (what CI runs); factory runs execute
 it. Show it to the user, with the file you found it in, before connecting. Rerunning updates the
 project; leaving `--test-cmd` out keeps the stored one.
+
+A new project's root `CLAUDE.md` becomes a context card. Without one, or with one it can't take
+(over 16 KB, not UTF-8), connect adds a Backlog task, `Context: no CLAUDE.md; added #N Finish
+setting up project context` or `Context: CLAUDE.md not taken (<reason>); added #N …`. Show the user
+the `Context:` line too. A reconnect prints none and adds nothing.
 
 ### Add a task
 
