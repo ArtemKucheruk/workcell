@@ -782,6 +782,8 @@ GET  /api/tasks/12/context?round=1 | ?feedback=1                  (fctl show) �
   #   group as "### <title>", a group's cards right after it as "#### <title>", each with its content_md. Blank
   #   bodies are left out; with a blank context_md and no cards there is no "## Project context"
   # 112: a task with a module gets "Module: <name>" on the line after "Status: …"; one without, no such line
+  # 127: a task with a worktree then gets "Worktree: <path>" and "Branch: <branch>", as stored, in every view
+  #   (full, ?round=, ?feedback=1); a /factory-submit task or a never-run one (both NULL) gets neither
 
 PATCH /api/tasks/12                                               (fctl spec / fctl stage / board drag)
 → {"spec_md":"## Acceptance criteria\n- 6th failed login within 60s → 429\n…"}

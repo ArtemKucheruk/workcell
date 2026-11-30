@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from workcell import config, db
-from workcell.cli.main import main
+from workcell.cli.main import SKILLS, main
 from workcell.repositories.workspaces import WorkspacesRepo
 from workcell.server.app import create_app
 
@@ -118,13 +118,39 @@ def test_setup_writes_skills(server):  # 015 AC1
     assert not (Path(os.environ["HOME"]) / ".claude").exists()
     main(["setup"])
     assert skill("factory-connect").is_file()
+    assert skill("factory-preview").is_file()  # 127 AC4
     assert skill("factory-submit").is_file()
     assert skill("fctl").is_file()
 
 
-def test_setup_output(server, capsys):  # 015 AC2
+def test_setup_output(server, capsys):  # 015 AC2, 127 AC4: in SKILLS order, alphabetical
     main(["setup"])
-    assert capsys.readouterr().out == "".join(f"Wrote {skill(n)}\n" for n in ("factory-connect", "factory-submit", "fctl"))
+    names = ("factory-connect", "factory-preview", "factory-submit", "fctl")
+    assert SKILLS == names
+    assert capsys.readouterr().out == "".join(f"Wrote {skill(n)}\n" for n in names)
+
+
+def test_setup_preview_skill(server):  # 127 AC5, AC6
+    main(["setup"])
+    front, body = frontmatter(skill("factory-preview").read_text())
+    assert "name: factory-preview" in front.splitlines()
+    assert re.search(r"^description: \S", front, re.M)
+    for needle in ("$ARGUMENTS", "fctl show", "127.0.0.1", "4545", "3000", "FCTL_HOME", "fctl seed", "stop"):
+        assert needle in body, needle
+    assert re.search(r"never `?0\.0\.0\.0", body)
+    # AC6: the steps, in order
+    steps = ["fctl show <id>", "CLAUDE.md, README, package.json", "uv sync", "free loopback ports",
+             "FCTL_API_URL=", "fctl seed", "60 s", "Reply with the link", "/factory-preview <id> stop",
+             "No edits to tracked files"]
+    at = [body.index(s) for s in steps]
+    assert at == sorted(at)
+
+
+def test_setup_fctl_skill_points_to_preview(server):  # 127 AC7
+    main(["setup"])
+    body = skill("fctl").read_text()
+    review = body.split("### Review a task in Review", 1)[1].split("\n### ", 1)[0]
+    assert "See a task running" in review and "/factory-preview <id>" in review
 
 
 def test_setup_fctl_skill(server):  # the fctl skill: frontmatter, and the commands it teaches exist

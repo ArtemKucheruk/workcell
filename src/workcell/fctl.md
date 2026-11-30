@@ -1,5 +1,5 @@
 `fctl` is the Workcell command line. It starts the app's backend, installs the global
-skills, and is how you, the `/factory-connect` and `/factory-submit` skills, and the factory's
+skills, and is how you, the `/factory-connect`, `/factory-preview`, and `/factory-submit` skills, and the factory's
 agents read and write the app. Every command but `fctl serve`, `fctl setup`, `fctl seed`, and
 `fctl service` is a small HTTP client of the backend at `FCTL_URL`. `fctl --help` lists the commands, and
 `fctl <command> --help` prints one command's arguments.
@@ -10,7 +10,7 @@ agents read and write the app. Every command but `fctl serve`, `fctl setup`, `fc
 
 ```sh
 uv tool install ~/personalProjects/workcell   # puts fctl on PATH (~/.local/bin)
-fctl setup     # writes ~/.claude/skills/factory-connect, factory-submit, and fctl
+fctl setup     # writes ~/.claude/skills/factory-connect, factory-preview, factory-submit, and fctl
 ```
 
 Use the path of your own checkout. With `--editable`
@@ -19,11 +19,12 @@ checkout, so a `git pull` is enough to update it. Without it, `uv tool install -
 the same path picks up new code. If `fctl` isn't found afterwards, run `uv tool update-shell` and
 open a new terminal. `uv tool uninstall workcell` removes it.
 
-`fctl setup` installs the three global skills into Claude Code, once per machine:
+`fctl setup` installs the four global skills into Claude Code, once per machine:
 
 | Skill | Written to |
 |---|---|
 | `/factory-connect` | `~/.claude/skills/factory-connect/SKILL.md` |
+| `/factory-preview` (run a task's worktree app and link to it) | `~/.claude/skills/factory-preview/SKILL.md` |
 | `/factory-submit` | `~/.claude/skills/factory-submit/SKILL.md` |
 | `fctl` (loaded when you work with fctl) | `~/.claude/skills/fctl/SKILL.md` |
 
@@ -173,7 +174,7 @@ fctl serve --port 5000
 
 ## fctl setup
 
-Installs the `/factory-connect`, `/factory-submit`, and `fctl` skills for Claude Code. No HTTP. The
+Installs the `/factory-connect`, `/factory-preview`, `/factory-submit`, and `fctl` skills for Claude Code. No HTTP. The
 `fctl` skill teaches a Claude Code session the app, its commands, and their errors.
 
 **Synopsis**
@@ -196,6 +197,7 @@ One line per skill:
 
 ```
 Wrote ~/.claude/skills/factory-connect/SKILL.md
+Wrote ~/.claude/skills/factory-preview/SKILL.md
 Wrote ~/.claude/skills/factory-submit/SKILL.md
 Wrote ~/.claude/skills/fctl/SKILL.md
 ```
@@ -1776,13 +1778,17 @@ Markdown. With no flag, the project context comes first, as `## Project context`
 context set with `fctl context set`, then each card of the project's Context page in its order,
 as `### <title>` and its text, a group's cards under it as `#### <title>`. It is left out when
 the pinned context is blank and there are no cards. Then the task's heading and status, a
-`Module: <name>` line when the task has a module (none without one), the description, the spec
+`Module: <name>` line when the task has a module (none without one), `Worktree: <path>` and
+`Branch: <branch>` lines when the task has a worktree (none for a `/factory-submit` task or one
+that has never run; `--round` and `--feedback` show them too), the description, the spec
 (`_No spec yet._` if none), and every round:
 
 ```
 # #12 Rate-limit login endpoint
 Status: in_progress · agent_review
 Module: backend
+Worktree: /code/api/.claude/worktrees/12-rate-limit-login
+Branch: factory/12-rate-limit-login
 
 ## Description
 …

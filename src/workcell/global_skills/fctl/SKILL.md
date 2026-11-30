@@ -175,6 +175,10 @@ fctl approve 12                                  # → #12: done, then the git c
 fctl rework 12 "Make the limit configurable"     # → #12: in_progress · rework (a rework run starts)
 ```
 
+**See a task running.** To try the change in its app, not only read the diff, use
+`/factory-preview <id>`: it starts the app from the task's worktree on free loopback ports with
+temp data and replies with the link. `/factory-preview <id> stop` shuts it down.
+
 `fctl approve` runs no git. It prints `cd <worktree>`, `git add -A && git commit -m …`,
 `git push -u origin factory/…`, and `wt remove …` for the user; run them only if asked.
 
