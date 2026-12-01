@@ -50,8 +50,8 @@ class TasksRepo:
         module's id and name as module_id and module, NULL with none."""
         return self.conn.execute(
             "SELECT t.id, t.title, t.description_md, t.spec_md, t.status, t.stage, t.branch, t.worktree_path,"
-            " t.done_at, t.project_id, p.path, p.context_md, t.module_id, m.name AS module, t.import_key"
-            " FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN modules m ON m.id = t.module_id"
+            " t.done_at, t.project_id, p.path, p.context_md, t.module_id, m.name AS module, t.import_key,"
+            " t.assignee_name, t.assignee_avatar_url FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN modules m ON m.id = t.module_id"
             " WHERE t.id = ?",
             (task_id,),
         ).fetchone()
@@ -60,10 +60,10 @@ class TasksRepo:
         return self.conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone() is not None
 
     def for_project(self, project_id: int) -> list[sqlite3.Row]:
-        """112: with module_id and the module's name as module, NULL with none."""
+        """112: with module_id and the module's name as module, NULL with none. 132: with the assignee."""
         return self.conn.execute(
             "SELECT t.id, t.title, t.description_md, t.status, t.stage, t.position, t.branch, t.module_id,"
-            " m.name AS module, t.import_key FROM tasks t LEFT JOIN modules m ON m.id = t.module_id"
+            " m.name AS module, t.import_key, t.assignee_name, t.assignee_avatar_url FROM tasks t LEFT JOIN modules m ON m.id = t.module_id"
             " WHERE t.project_id = ?",
             (project_id,),
         ).fetchall()
@@ -97,6 +97,11 @@ class TasksRepo:
             " updated_at = ? WHERE id = ?",
             (title, description_md, now, task_id),
         )
+
+    def set_assignee(self, task_id: int, name: str | None, avatar_url: str | None, now: str) -> None:
+        """132 AC7: a Plane item's first assignee; None clears it."""
+        self.conn.execute("UPDATE tasks SET assignee_name = ?, assignee_avatar_url = ?, updated_at = ? WHERE id = ?",
+                          (name, avatar_url, now, task_id))
 
     def delete(self, task_id: int) -> None:
         """048: §5.1's cascade, which the schema lacks (foreign_keys is on), children before parents. 094: task_deps
@@ -147,9 +152,10 @@ class TasksRepo:
 
     def by_import_key(self, key: str) -> sqlite3.Row | None:
         """058 Q6: `started` is any run or round, or a status other than backlog. 108: with the title. 131 Q1: `ran`
-        is any run or round alone, Plane's rule."""
+        is any run or round alone, Plane's rule. 132: with the assignee."""
         return self.conn.execute(
-            "SELECT id, project_id, status, title, description_md, status != 'backlog' OR ran AS started, ran"
+            "SELECT id, project_id, status, title, description_md, status != 'backlog' OR ran AS started, ran,"
+            " assignee_name, assignee_avatar_url"
             " FROM (SELECT *, EXISTS (SELECT 1 FROM runs WHERE task_id = t.id)"
             " OR EXISTS (SELECT 1 FROM rounds WHERE task_id = t.id) AS ran FROM tasks t WHERE import_key = ?)",
             (key,),
@@ -159,14 +165,15 @@ class TasksRepo:
         """031 Q3: a new imported task (task_id None), or the fields a rerun rewrites. A None position keeps
         the stored one. `row`: project_id, import_key, title, description_md, spec_md, status, stage, position,
         branch, created_at, updated_at, done_at, and optionally pr_url (093 AC2), which a rerun only ever sets, so a
-        PR opened from the app stays."""
-        row = {"pr_url": None} | row
+        PR opened from the app stays. 132: a new task may also take assignee_name and assignee_avatar_url (Plane);
+        a rerun never touches them."""
+        row = {"pr_url": None, "assignee_name": None, "assignee_avatar_url": None} | row
         if task_id is None:
             return self.conn.execute(
                 "INSERT INTO tasks (project_id, import_key, title, description_md, spec_md, status, stage, position,"
-                " branch, created_at, updated_at, done_at, pr_url) VALUES (:project_id, :import_key, :title,"
-                " :description_md, :spec_md, :status, :stage, :position, :branch, :created_at, :updated_at, :done_at,"
-                " :pr_url)",
+                " branch, created_at, updated_at, done_at, pr_url, assignee_name, assignee_avatar_url) VALUES"
+                " (:project_id, :import_key, :title, :description_md, :spec_md, :status, :stage, :position, :branch,"
+                " :created_at, :updated_at, :done_at, :pr_url, :assignee_name, :assignee_avatar_url)",
                 row,
             ).lastrowid
         self.conn.execute(
@@ -282,7 +289,8 @@ class TasksRepo:
         return self.conn.execute(
             "SELECT t.id, t.project_id, p.name AS project, p.workspace_id, w.name AS workspace, t.title,"
             " t.description_md, t.spec_md, t.status, t.stage, t.branch, t.worktree_path, t.pr_url, t.import_key,"
-            " p.path, p.default_branch, t.module_id, m.name AS module FROM tasks t JOIN projects p ON p.id = t.project_id"
+            " p.path, p.default_branch, t.module_id, m.name AS module, t.assignee_name, t.assignee_avatar_url"
+            " FROM tasks t JOIN projects p ON p.id = t.project_id"
             " JOIN workspaces w ON w.id = p.workspace_id LEFT JOIN modules m ON m.id = t.module_id"
             " WHERE t.id = ?",
             (task_id,),

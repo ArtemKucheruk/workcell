@@ -259,6 +259,8 @@ class Card(TaskItem):
     branch: str | None  # 042 Q1: for the Reviews rows
     description_md: str  # 048 Q5: prefills the board's Edit form
     imported_from: Literal["plane", "github"] | None = None  # 130 AC11: the delete dialog's "won't be imported" line
+    assignee_name: str | None = None  # 132 AC15: a Plane item's first assignee
+    assignee_avatar_url: str | None = None
 
     @computed_field
     def waiting(self) -> bool:
@@ -371,6 +373,8 @@ class PagePr(BaseModel):
 
 class TaskPageTask(PageTask):
     issue_url: str | None  # 108 AC22: the issue a `github:` import_key names, else null
+    assignee_name: str | None = None  # 132 AC15: a Plane item's first assignee
+    assignee_avatar_url: str | None = None
 
 
 class TaskPage(BaseModel):

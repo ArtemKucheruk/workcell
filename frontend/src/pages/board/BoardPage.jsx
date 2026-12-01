@@ -8,6 +8,7 @@ import { runNext, runTask } from '../../api/runs.js'
 import { createTask, deleteTask, editTask, moveTask } from '../../api/tasks.js'
 import { ActionButton } from '../../components/ActionButton.jsx'
 import { LABELS, ModulePill, RunningBadge, Stage } from '../../components/Badge.jsx'
+import { Avatar } from '../../components/Avatar.jsx'
 import { Chip } from '../../components/Chip.jsx'
 import { ErrorMessage, OfflineBanner } from '../../components/ErrorMessage.jsx'
 import { NotFound } from '../../components/NotFound.jsx'
@@ -191,9 +192,13 @@ function Card({ card, canRun, runTitle, onRun, moves, nudges, onEdit, onDelete, 
       // 040: a space before ${, or Tailwind's scanner reads `ring-line$` and generates no ring-line
       className={`${cardLook} ${blocked ? 'bg-raised' : 'bg-surface shadow-sm'} ${card.escalated ? 'border-l-4 border-danger' : ''}`}
     >
-      <Link id={`task-${card.id}`} to={`/tasks/${card.id}`} draggable="false" className="font-medium">
-        {`#${card.id} ${card.title}`}
-      </Link>
+      {/* 132 AC16–AC19: a Plane task's first assignee at the title's end; nothing without one */}
+      <div className="flex items-start gap-2">
+        <Link id={`task-${card.id}`} to={`/tasks/${card.id}`} draggable="false" className="mr-auto font-medium">
+          {`#${card.id} ${card.title}`}
+        </Link>
+        <Avatar name={card.assignee_name} url={card.assignee_avatar_url} />
+      </div>
       {card.module && (
         <p>
           <ModulePill name={card.module.name} />

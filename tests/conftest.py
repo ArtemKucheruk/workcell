@@ -166,7 +166,8 @@ class FakePlane:
     """Workspace `acme`, project `p-1` (identifier ENG), with `states` and `items`, listed `page` at a time with
     Plane's cursor fields. `fail[<suffix>]` answers a status (int), `"html"` (200, not JSON) or `"slow"` for the
     path after the project's (`""`, `"states/"`, `"work-items/"`, `"work-items/<id>/"`). `old` makes `work-items/`
-    a 404, as before the rename. Every request lands in `requests` as {method, path, query, key, body}."""
+    a 404, as before the rename. Every request lands in `requests` as {method, path, query, key, body}. 132:
+    `members/` answers `members` as-is, unpaginated (Plane's project members list is a bare list)."""
 
     def __init__(self):
         self.states = [{"id": "s-b", "group": "backlog", "sequence": 1}, {"id": "s-u", "group": "unstarted",
@@ -174,6 +175,7 @@ class FakePlane:
                        {"id": "s-d2", "group": "completed", "sequence": 9}, {"id": "s-d", "group": "completed",
                        "sequence": 5}, {"id": "s-t", "group": "triage", "sequence": 0}]
         self.items, self.page, self.fail, self.old, self.requests = [], 2, {}, False, []
+        self.members = []
         self.url = None
 
     def answer(self, h, method):
@@ -197,6 +199,8 @@ class FakePlane:
             return fail, {"detail": "no"}
         if rest == "":
             return 200, {"id": "p-1", "identifier": "ENG", "name": "Engineering"}
+        if rest == "members/" and method == "GET":
+            return 200, self.members
         listing = {"states/": self.states, "issues/": self.items, "work-items/": None if self.old else self.items}
         if rest in listing and listing[rest] is not None and method == "GET":
             cursor = parse_qs(parts.query).get("cursor", ["2:0:0"])[0]

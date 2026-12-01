@@ -50,8 +50,14 @@ CREATE TABLE tasks (
                                           --   item (109), else NULL
   pr_url TEXT,                            -- 093: the task's GitHub PR, set by Create PR (§6.3) or an imported
                                           --   job's `pr` that names a /pull/N; NULL until then. db.init() adds it
-  module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL);  -- 112: its module, one of its project's; NULL =
+  module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL,  -- 112: its module, one of its project's; NULL =
                                           --   none, the default. db.init() adds it (ALTER) to old databases
+  assignee_name TEXT,                     -- 132: a Plane item's first assignee's display name (else first + last
+                                          --   name); NULL = none, and always for other tasks. Never an email.
+                                          --   db.init() adds it (ALTER)
+  assignee_avatar_url TEXT);              -- 132: their avatar, http(s) only (a /path made absolute against
+                                          --   plane_api_url's origin; anything else NULL), hotlinked by the
+                                          --   browser, not cached. db.init() adds it (ALTER)
 
 CREATE TABLE ignored_imports (            -- 130: import_keys of deleted tasks; Plane, GitHub, and factory/backlog.md
                                           --   sync (the shared upsert) write nothing for one with no task and count
@@ -382,6 +388,13 @@ POST /api/projects/12/plane/sync                                  (109: Settings
   #   skipped. done_at: entering done sets it to the item's completed_at in UTC (%Y-%m-%dT%H:%M:%SZ), else the
   #   sync time when completed_at is missing or unparseable; a task already in done keeps it; leaving done
   #   clears it. GitHub issues (108) and backlog.md (058) keep "any status but backlog counts as started"
+  # 132: after the items, one GET …/members/ (the project's members, id → member) resolves each item's first
+  #   `assignees` entry (an id, or a member object) to tasks.assignee_name and assignee_avatar_url, written by the
+  #   title's rule: only on a task with no run and no round, cleared when the item has none, an assignee-only
+  #   change counts as updated with no event. Only the first assignee is stored, never an email. A 403 or 404 on
+  #   members/ isn't a refusal: the sync goes on and every synced task's assignee is NULL. Any other members error
+  #   (401, 429, 5xx, unreachable, a non-list answer) refuses the sync as below. GitHub issues and factory/ never
+  #   write the assignee
   # the project is read in one transaction and the tasks are written in another: no write lock during HTTP
   # 404 {"detail":"Project #99 not found"}
   # 409 "Plane sync needs the API URL, workspace slug, project ID and API key: fill them in project Settings"
@@ -1154,6 +1167,8 @@ GET  /api/pages/projects/{id}                   the project (path, remote_url, d
                                                 null with github_repo), from the stored remote_url alone.
                                                 109: project.plane_api_url, plane_workspace, plane_project_id,
                                                 plane_mark_done (bool), and plane_key_set (bool), never the key
+                                                132: each card's assignee_name and assignee_avatar_url (null
+                                                when unset)
 GET  /api/pages/tasks/{id}                      the task with project_id, project, workspace_id, and workspace (its
                                                 project's now), spec_html, rounds, decision, history, the active run
                                                 and takeover command, transcripts (as GET /api/tasks/{id}/transcripts);
@@ -1167,7 +1182,8 @@ GET  /api/pages/tasks/{id}                      the task with project_id, projec
                                                 claude call); auto, {account_id, label} of Auto's first candidate
                                                 from the DB alone, or null when all are low or there are none.
                                                 108: task.issue_url, https://github.com/<o/r>/issues/<n> for a
-                                                github:<o/r>#<n> import_key, else null
+                                                github:<o/r>#<n> import_key, else null. 132: task.assignee_name
+                                                and task.assignee_avatar_url (null when unset)
 GET  /api/pages/tasks/{id}/flow?round=          089: the task page's Factory section. round is a number or latest
                                                 (the default). No git, no claude
 ← 200 {"graph":<Graph>|null,"source":{"factory_id":4,"name":"Factory"}|null,"rounds":[1,2],"round":2,

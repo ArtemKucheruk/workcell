@@ -428,6 +428,32 @@ def test_old_db_gets_module_id():  # 112 AC2
         assert [c[1] for c in conn.execute("PRAGMA table_info(tasks)")].count("module_id") == 1
 
 
+ASSIGNEE = [("assignee_name", "TEXT", 0, None), ("assignee_avatar_url", "TEXT", 0, None)]
+
+
+def assignee_columns(conn) -> list[tuple]:
+    return [(c[1], c[2], c[3], c[4]) for c in conn.execute("PRAGMA table_info(tasks)") if c[1].startswith("assignee")]
+
+
+def test_old_db_gets_assignee():  # 132 AC14
+    home = Path(os.environ["FCTL_HOME"])
+    home.mkdir()
+    with closing(sqlite3.connect(home / "factory.db")) as conn:
+        conn.executescript(BEFORE_033 + BEFORE_096 + f"INSERT INTO tasks (id, project_id, title, status, position,"
+                                        f" created_at, updated_at) VALUES (1, 1, 'a', 'backlog', 1, '{NOW}', '{NOW}');")
+    db.init()
+    db.init()  # a second init skips the ALTER
+    with closing(db.connect()) as conn:
+        assert assignee_columns(conn) == ASSIGNEE
+        assert conn.execute("SELECT id, assignee_name, assignee_avatar_url FROM tasks").fetchall() == [(1, None, None)]
+
+
+def test_fresh_db_assignee():  # 132 AC14
+    start_app()
+    with closing(db.connect()) as conn:
+        assert assignee_columns(conn) == ASSIGNEE
+
+
 FACTORY_COLUMNS = [("id", "INTEGER", 0), ("project_id", "INTEGER", 1), ("name", "TEXT", 1), ("graph", "TEXT", 1),
                    ("created_at", "TEXT", 1), ("updated_at", "TEXT", 1),
                    ("kind", "TEXT", 1)]  # 051 BE1: (name, type, notnull); 101 AC1: kind

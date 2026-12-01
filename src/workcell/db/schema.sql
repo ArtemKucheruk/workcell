@@ -33,7 +33,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, done_at TEXT,
   import_key TEXT UNIQUE,                 -- 031: factory:<job id> of an imported bootstrap job, 108: github:<owner>/<repo>#<n> of an issue; db.init() adds it to old DBs
   pr_url TEXT,                            -- 093: the task's GitHub PR (Create PR, or a 031 job's pr); db.init() adds it
-  module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL);  -- 112: at most one module, NULL = none; db.init() adds it
+  module_id INTEGER REFERENCES modules(id) ON DELETE SET NULL,  -- 112: at most one module, NULL = none; db.init() adds it
+  assignee_name TEXT,                     -- 132: a Plane item's first assignee, NULL = none; db.init() adds it
+  assignee_avatar_url TEXT);              -- 132: their avatar, http(s) only, hotlinked from Plane; db.init() adds it
 
 CREATE TABLE IF NOT EXISTS ignored_imports (  -- 130: import_keys of deleted tasks, which sync skips; IF NOT EXISTS covers old DBs
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,  -- removed with the project

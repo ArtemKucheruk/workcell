@@ -194,6 +194,11 @@ Loading, failures, times, and motion are the same on every page:
    - Cards move by drag and drop (native HTML5, no library). While a card is dragged it dims,
      the column under the pointer gets an `accent` ring, and an `accent` line marks the gap the
      drop takes. No line shows where the drop would leave the card where it is.
+   - 132: a card synced from Plane with an assignee shows a small round avatar at the end of its title
+     row: the assignee's image (`<img alt="" referrerpolicy="no-referrer" loading="lazy">`, loaded
+     straight from Plane), or their initials (`Ana Lee` → `AL`) when there's no avatar URL or the image
+     fails to load. Its accessible name is `Assigned to <name>` and its tooltip the name, so it is never
+     image-only. A card without an assignee shows nothing.
    - Each card also has a **Move** menu, a native popover: the other three columns, then **Up**
      and **Down** on Backlog cards (no Up on the top card, no Down on the bottom one). A column
      puts the card at its bottom; Up and Down move it one place, so Backlog reorders without
@@ -257,6 +262,9 @@ Loading, failures, times, and motion are the same on every page:
      stage, the module pill when the task has a module (112), branch, Review, and an **Export** button.
      108: a task imported from a GitHub issue (`task.issue_url`) shows an `Issue #12` link to the issue
      beside the branch.
+   - 132: a Plane task with an assignee shows an `Assignee: <avatar> <name>` line under the status line,
+     before the description; the avatar (or initials) is the board card's, hidden from screen readers
+     since the name is written beside it. No assignee, no line.
    - 112: under the status line, a labelled **Module** select (the shared Select): **No module**, then the
      project's modules (`GET /api/projects/{id}/modules`, loaded once). A change sends
      `PATCH /api/tasks/{id}` `{"module_id": …}` (null for No module) and reloads the page; a refusal shows

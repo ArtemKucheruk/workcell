@@ -1119,6 +1119,40 @@ test("130 AC13: the delete dialog of a card with imported_from null has no won't
   expect(within(dialog).queryByText(/imported from/)).toBeNull()
 })
 
+// --- 132: a Plane task's assignee on its card ---------------------------------------------------
+
+const AVATAR = 'https://cdn.example/a.png'
+const assigneeOf = (id) => within(cardEl(id)).queryByRole('img', { name: /^Assigned to / })
+
+test('132 AC16: a card with an assignee and an avatar URL shows the image inside "Assigned to <name>"', async () => {
+  await open(board({ backlog: [card(1, 'backlog', { assignee_name: 'Ana Lee', assignee_avatar_url: AVATAR })] }))
+  const avatar = within(cardEl(1)).getByRole('img', { name: 'Assigned to Ana Lee' })
+  expect(avatar.getAttribute('title')).toBe('Ana Lee')
+  const img = avatar.querySelector('img')
+  expect([img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('referrerpolicy'), img.getAttribute('loading')])
+    .toEqual([AVATAR, '', 'no-referrer', 'lazy'])
+})
+
+test('132 AC17: a card with a name and no avatar URL shows the initials, with the same accessible name', async () => {
+  await open(board({ backlog: [card(1, 'backlog', { assignee_name: 'Ana Lee', assignee_avatar_url: null })] }))
+  const avatar = assigneeOf(1)
+  expect(avatar.getAttribute('aria-label')).toBe('Assigned to Ana Lee')
+  expect([avatar.querySelector('img'), avatar.textContent]).toEqual([null, 'AL'])
+})
+
+test('132 AC18: an avatar that fails to load falls back to the initials', async () => {
+  await open(board({ backlog: [card(1, 'backlog', { assignee_name: 'Ana Lee', assignee_avatar_url: AVATAR })] }))
+  fireEvent.error(assigneeOf(1).querySelector('img'))
+  expect([assigneeOf(1).querySelector('img'), assigneeOf(1).textContent]).toEqual([null, 'AL'])
+})
+
+test('132 AC19: a card without an assignee shows no avatar, initials, or Assigned to', async () => {
+  await open(board({ backlog: [card(1, 'backlog', { assignee_name: null, assignee_avatar_url: AVATAR })] }))
+  expect(assigneeOf(1)).toBeNull()
+  expect(cardEl(1).querySelector('[data-avatar], img')).toBeNull()
+  expect(cardEl(1).textContent).not.toContain('Assigned to')
+})
+
 test("048 FE9, 105 AC3: the dialog's Delete sends DELETE, closes, reloads without the card, says Deleted #14, and focuses + New task", async () => {
   const { fetch, responses } = await open(board({ backlog: [CSV, card(15, 'backlog')] }), { 'DELETE /api/tasks/14': [204] })
   responses[`GET ${BOARD}`] = [200, board({ backlog: [card(15, 'backlog')] })]

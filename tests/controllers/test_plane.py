@@ -3,6 +3,7 @@ conftest's FakePlane (a local http.server the real adapter talks to)."""
 
 import io
 import logging
+import sqlite3
 import zipfile
 
 import pytest
@@ -89,8 +90,8 @@ def test_sync_calls_plane(client, project, plane):  # AC6
     assert synced(client, project) == {"new": 3, "updated": 0, "skipped": 0}
     paths = [r["path"] for r in plane.requests]
     assert paths == [BASE, BASE + "states/", BASE + "states/", BASE + "states/", BASE + "work-items/",
-                     BASE + "work-items/"]  # 6 states and 3 items, 2 a page
-    assert plane.requests[-1]["query"]["cursor"] == ["2:1:0"] and plane.requests[-1]["query"]["per_page"] == ["100"]
+                     BASE + "work-items/", BASE + "members/"]  # 6 states and 3 items, 2 a page; 132 AC1: members
+    assert plane.requests[-2]["query"]["cursor"] == ["2:1:0"] and plane.requests[-2]["query"]["per_page"] == ["100"]
     assert {r["key"] for r in plane.requests} == {PLANE_KEY}
 
 
@@ -604,3 +605,211 @@ def test_key_never_leaks(client, project, plane, caplog):  # AC16
         bodies += [z.read(name).decode(errors="replace") for name in z.namelist()]
     assert all(PLANE_KEY not in b for b in bodies)
     assert PLANE_KEY not in caplog.text and all(PLANE_KEY not in str(r.args) for r in caplog.records)
+
+
+# --- 132: the first assignee's name and avatar ---------------------------------------------------------
+
+ANA = {"id": "m-a", "display_name": "ana", "first_name": "Ana", "last_name": "Lee", "email": "ana@example.com",
+       "avatar_url": "https://cdn.example/a.png"}
+BO = {"id": "m-b", "display_name": "", "first_name": "Bo", "last_name": "Ng", "email": "bo@example.com",
+      "avatar": "/api/assets/v2/b.png"}
+
+
+def assigned(n) -> tuple:
+    return sql("SELECT assignee_name, assignee_avatar_url FROM tasks WHERE import_key = ?", (key(n),))[0]
+
+
+def test_members_called_once(client, project, plane):  # 132 AC1
+    plane.members = [ANA]
+    plane.items = [plane_item(n) | {"assignees": ["m-a"]} for n in range(1, 6)]
+    synced(client, project)
+    paths = [r["path"] for r in plane.requests]
+    assert paths.count(BASE + "members/") == 1
+    assert paths.index(BASE + "members/") > max(i for i, p in enumerate(paths) if p == BASE + "work-items/")
+    assert {r["key"] for r in plane.requests} == {PLANE_KEY}
+
+
+def test_assignee_stored(client, project, plane):  # 132 AC2
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    assert assigned(1) == ("ana", "https://cdn.example/a.png")
+
+
+def test_assignee_name_fallback(client, project, plane):  # 132 AC3, AC9: relative avatar against the API URL
+    plane.members = [BO, {"id": "m-x", "display_name": " ", "first_name": "", "avatar_url": "https://cdn.example/x"}]
+    plane.items = [plane_item(1) | {"assignees": ["m-b"]}, plane_item(2) | {"assignees": ["m-x"]}]
+    synced(client, project)
+    assert assigned(1) == ("Bo Ng", plane.url + "/api/assets/v2/b.png")
+    assert assigned(2) == (None, None)
+
+
+def test_first_assignee_only(client, project, plane):  # 132 AC4
+    plane.members = [ANA, BO]
+    plane.items = [plane_item(1) | {"assignees": ["m-a", "m-b"]}]
+    synced(client, project)
+    assert assigned(1) == ("ana", "https://cdn.example/a.png")
+
+
+@pytest.mark.parametrize("entry", [{"id": "m-a"}, {"id": "m-z", "display_name": "ana",
+                                                   "avatar_url": "https://cdn.example/a.png"}])
+def test_assignee_object(client, project, plane, entry):  # 132 AC5: looked up by id, else its own fields
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": [entry]}]
+    synced(client, project)
+    assert assigned(1) == ("ana", "https://cdn.example/a.png")
+
+
+@pytest.mark.parametrize("extra", [{}, {"assignees": []}, {"assignees": "m-a"}, {"assignees": None},
+                                   {"assignees": ["m-unknown", "m-a"]}, {"assignees": [5]}])
+def test_no_assignee(client, project, plane, extra):  # 132 AC6
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | extra]
+    synced(client, project)
+    assert assigned(1) == (None, None)
+
+
+def test_assignee_cleared_and_changed(client, project, plane):  # 132 AC7
+    plane.members = [ANA, BO]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    plane.items = [plane_item(1) | {"assignees": []}]
+    synced(client, project)
+    assert assigned(1) == (None, None)
+    plane.items = [plane_item(1) | {"assignees": ["m-b"]}]
+    synced(client, project)
+    assert assigned(1)[0] == "Bo Ng"
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_members_forbidden_degrades(client, project, plane, status):  # 132 AC8
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    plane.fail["members/"] = status
+    plane.items = [plane_item(1, name="Renamed") | {"assignees": ["m-a"]}, plane_item(2) | {"assignees": ["m-a"]}]
+    assert synced(client, project) == {"new": 1, "updated": 1, "skipped": 0}
+    assert row(1)["title"] == "Renamed" and assigned(1) == assigned(2) == (None, None)
+
+
+@pytest.mark.parametrize("status, code", [(401, 409), (429, 409), (502, 500), ("html", 500)])
+def test_members_errors_fail(client, project, plane, status, code):  # 132 AC8
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    plane.fail["members/"] = status
+    plane.items = [plane_item(1, name="Renamed"), plane_item(2)]
+    refused(sync(client, project), code)
+    assert count() == 1 and row(1)["title"] == "Item 1" and assigned(1) == ("ana", "https://cdn.example/a.png")
+
+
+def test_members_non_list_fails(client, project, plane):  # 132 AC8
+    plane.members = {"detail": "odd"}
+    plane.items = [plane_item(1)]
+    assert refused(sync(client, project), 500) == f"Plane answered no results list to {BASE}members/"
+    assert count() == 0
+
+
+def test_members_unreachable_fails(client, project, plane, monkeypatch):  # 132 AC8
+    from workcell.domain.errors import Conflict
+
+    def members(self, url, *args):
+        raise Conflict(f"can't reach {url}: check the API URL in project Settings")
+
+    monkeypatch.setattr(handler.Plane, "members", members)
+    plane.items = [plane_item(1)]
+    assert refused(sync(client, project)).startswith("can't reach")
+    assert count() == 0
+
+
+@pytest.mark.parametrize("ran", ["run", "round"])
+def test_started_keeps_assignee(client, project, plane, ran):  # 132 AC10
+    plane.members = [ANA, BO]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    tid = row(1)["id"]
+    if ran == "run":
+        sql("INSERT INTO runs (task_id, session_id, status, log_path, started_at) VALUES (?, 's', 'succeeded', 'l', ?)",
+            (tid, T))
+    else:
+        sql("INSERT INTO rounds (task_id, n, trigger, base_sha, created_at) VALUES (?, 1, 'initial', 'abc', ?)",
+            (tid, T))
+    for assignees in (["m-b"], []):
+        plane.items = [plane_item(1) | {"assignees": assignees}]
+        assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+        assert assigned(1) == ("ana", "https://cdn.example/a.png")
+
+
+def test_assignee_change_counts(client, project, plane):  # 132 AC11
+    plane.members = [ANA, BO]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    events = app_events(1)
+    plane.items = [plane_item(1) | {"assignees": ["m-b"]}]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+    assert app_events(1) == events
+
+
+def test_other_imports_leave_assignee(client, project, plane):  # 132 AC12
+    from contextlib import closing
+
+    from workcell import db
+    from workcell.handlers.factory_import import upsert
+    from workcell.repositories.tasks import TasksRepo
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    with closing(db.connect()) as conn:
+        conn.row_factory = sqlite3.Row
+        tasks_repo = TasksRepo(conn)
+        now = tasks_repo.lock()
+        # GitHub issues sync and factory/ imports call upsert without `assignee`
+        assert upsert(tasks_repo, project, tasks_repo.by_import_key(key(1)), key(1), "Retitled", "d", "backlog",
+                      now)[1] == "updated"
+        new = upsert(tasks_repo, project, None, "github:o/r#1", "Issue", "d", "backlog", now)[0]
+        conn.commit()
+    assert assigned(1) == ("ana", "https://cdn.example/a.png") and row(1)["title"] == "Retitled"
+    assert sql("SELECT assignee_name, assignee_avatar_url FROM tasks WHERE id = ?", (new,)) == [(None, None)]
+    from pathlib import Path
+    root = Path(__file__).parents[2] / "src/workcell/handlers"
+    for name in ("github_issues.py", "factory_import.py"):
+        assert "assignee=" not in (root / name).read_text().replace("assignee: tuple", ""), name
+
+
+def test_no_member_email(client, project, plane):  # 132 AC13
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}]
+    synced(client, project)
+    tid = row(1)["id"]
+    stored = sql("SELECT * FROM tasks WHERE id = ?", (tid,))[0]
+    assert all("ana@example.com" not in str(v) for v in stored)
+    for path in (f"/api/pages/projects/{project}", f"/api/pages/tasks/{tid}", f"/api/tasks/{tid}"):
+        assert "ana@example.com" not in client.get(path).text
+
+
+def test_docs_assignee():  # 132 AC21
+    from pathlib import Path
+    root = Path(__file__).parents[2]
+    api = (root / "docs/data-model-and-api.md").read_text()
+    for text in ("assignee_name TEXT,", "assignee_avatar_url TEXT);", "one GET …/members/",
+                 "A 403 or 404 on\n  #   members/ isn't a refusal", "132: each card's assignee_name and assignee_avatar_url",
+                 "132: task.assignee_name"):
+        assert text in api, text
+    ui = (root / "docs/ui.md").read_text()
+    for text in ("Assigned to <name>", 'referrerpolicy="no-referrer"', "`Assignee: <avatar> <name>`"):
+        assert text in ui, text
+
+
+def test_assignee_on_pages(client, project, plane):  # 132 AC15
+    plane.members = [ANA]
+    plane.items = [plane_item(1) | {"assignees": ["m-a"]}, plane_item(2)]
+    synced(client, project)
+    board = client.get(f"/api/pages/projects/{project}").json()
+    cards = {c["id"]: c for c in board["columns"]["backlog"]}
+    one, two = row(1)["id"], row(2)["id"]
+    assert (cards[one]["assignee_name"], cards[one]["assignee_avatar_url"]) == ("ana", "https://cdn.example/a.png")
+    assert (cards[two]["assignee_name"], cards[two]["assignee_avatar_url"]) == (None, None)
+    page = client.get(f"/api/pages/tasks/{one}").json()["task"]
+    assert (page["assignee_name"], page["assignee_avatar_url"]) == ("ana", "https://cdn.example/a.png")
+    assert client.get(f"/api/pages/tasks/{two}").json()["task"]["assignee_name"] is None
