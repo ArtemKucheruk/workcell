@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from conftest import sql
 
 from workcell import config, db
 from workcell.repositories.tasks import TasksRepo
@@ -35,6 +36,50 @@ def locks(monkeypatch):
 
     monkeypatch.setattr(TasksRepo, "lock", counted)
     return calls
+
+
+def project(client, path="/code/api"):
+    body = {"path": path, "workspace": "personal", "name": "api", "default_branch": "main"}
+    return client.post("/api/projects/connect", json=body, headers=H).json()["id"]
+
+
+def done_task(project_id, ago, status="done", hours=False):
+    """A task whose done_at is `ago` days (or hours) back from now, None for NULL."""
+    done_at = None if ago is None else (
+        sql("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)", (f"-{ago} {'hours' if hours else 'days'}",))[0][0])
+    return sql("INSERT INTO tasks (project_id, title, status, position, done_at, created_at, updated_at)"
+               " VALUES (?, 't', ?, 1, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z') RETURNING id",
+               (project_id, status, done_at))[0][0]
+
+
+def closed(project_id, days):
+    with closing(db.connect()) as conn:
+        return {r[0] for r in TasksRepo(conn).closed(project_id, days)}
+
+
+def test_closed_windows(client):  # 144 AC1
+    pid = project(client)
+    h2, d2, d5, d20, d40 = done_task(pid, 2, hours=True), done_task(pid, 2), done_task(pid, 5), \
+        done_task(pid, 20), done_task(pid, 40)
+    assert closed(pid, 1) == {h2}
+    assert closed(pid, 3) == {h2, d2}
+    assert closed(pid, 7) == {h2, d2, d5}
+    assert closed(pid, 30) == {h2, d2, d5, d20}
+    assert d40 not in closed(pid, 30)
+
+
+def test_closed_needs_done_and_done_at(client):  # 144 AC2
+    pid = project(client)
+    done_task(pid, None)
+    done_task(pid, 1, status="review", hours=True)
+    assert all(closed(pid, n) == set() for n in (1, 3, 7, 30))
+
+
+def test_closed_only_the_project(client):  # 144 AC3
+    pid, other = project(client), project(client, "/code/web")
+    mine = done_task(pid, 1, hours=True)
+    done_task(other, 1, hours=True)
+    assert closed(pid, 1) == {mine}
 
 
 def test_writes_that_lock(client, locks):  # 035 AC13

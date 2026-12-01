@@ -1680,3 +1680,18 @@ test('129 AC9: a native type=button that takes Tab focus and shows a focus-visib
   expect(button.className).toMatch(/(^|\s)focus-visible:outline-2(\s|$)/)
   expect(button.className).toMatch(/(^|\s)focus-visible:outline-accent(\s|$)/)
 })
+
+test('144 AC12: Download audit opens a native popover of four download links, one per window', async () => {
+  await open(board())
+  const button = within(header()).getByRole('button', { name: /^Download audit/ })
+  const menu = document.getElementById(button.getAttribute('popovertarget'))
+  expect(menu.getAttribute('popover')).toBe('auto')
+  expect(header().contains(menu)).toBe(true)
+  const links = within(menu).getAllByRole('link', { hidden: true }) // closed: jsdom has no Popover API
+  expect(links.map((a) => [a.textContent, a.getAttribute('href'), a.hasAttribute('download')])).toEqual([
+    ['Last day', '/api/projects/3/audit?days=1', true],
+    ['Last 3 days', '/api/projects/3/audit?days=3', true],
+    ['Last 7 days', '/api/projects/3/audit?days=7', true],
+    ['Last 30 days', '/api/projects/3/audit?days=30', true],
+  ])
+})

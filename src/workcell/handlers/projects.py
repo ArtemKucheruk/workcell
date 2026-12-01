@@ -2,6 +2,7 @@
 (docs/data-model-and-api.md §6.1)."""
 
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -11,6 +12,7 @@ from ..domain.enums import Status
 from ..domain.errors import Conflict, Invalid, NotFound, TooLarge
 from ..dto.projects import (ConnectBody, ConnectContext, ConnectOut, ContextOut, ProjectOut, ProjectPatch,
                             ProjectPatched)
+from ..lib import audit as audit_lib
 from ..lib.context_file import derive
 from ..lib.markdown import render
 from ..repositories.context_items import ContextItemsRepo
@@ -186,6 +188,22 @@ def delete_project(projects: ProjectsRepo, tasks: TasksRepo, runs: RunsRepo, pro
     for task_id in task_ids:
         tasks.delete(task_id)
     projects.delete(project_id)
+
+
+def audit(projects: ProjectsRepo, tasks: TasksRepo, project_id: int, days: str | None) -> tuple[str, str]:
+    """144: (the download's filename, the Markdown) of the project's tasks closed in the last `days`. Q1: any
+    `days` but 1, 3, 7, or 30, missing or not a number too, gets the same 422. Q4: dates in UTC."""
+    allowed = ", ".join(map(str, audit_lib.WINDOWS))
+    if days not in {str(n) for n in audit_lib.WINDOWS}:
+        raise Invalid(f"days must be one of {allowed}")
+    n = int(days)
+    project = projects.for_board(project_id)
+    if project is None:
+        raise NotFound(f"Project #{project_id} not found")
+    now = datetime.now(UTC)
+    start, today = (now - timedelta(days=n)).strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d")
+    body = audit_lib.report(project["name"], n, tasks.closed(project_id, n), start, today)
+    return audit_lib.filename(project["name"], n, today), body
 
 
 def context_out(context_md: str) -> ContextOut:

@@ -425,6 +425,31 @@ PUT  /api/projects/3/context                                      (fctl context 
   # 404 {"detail":"Project #99 not found"} for an unknown id, on GET too
   # the pinned card, "Stack and conventions", has no context_items row; the cards below don't count here
 
+GET  /api/projects/3/audit?days=7                                 (144: board's Download audit, a plain link)
+← 200 text/markdown; charset=utf-8
+  Content-Disposition: attachment; filename="workcell-audit-7d-2026-11-30.md"
+  # workcell: work done in the last 7 days
+  2026-11-23 → 2026-11-30 · 12 closed: 8 feature, 3 bug, 1 no module
+
+  ## bug (3)
+  - #124 Fix login redirect · done 2026-11-29
+  …
+  ## feature (8)
+  - #123 Rate-limit login endpoint · done 2026-11-28 · PR https://github.com/…/pull/71
+  …
+  ## No module (1)
+  - #120 Bump deps · done 2026-11-24
+  # days: 1, 3, 7 or 30; any other value, a non-number, or none → 422 {"detail":"days must be one of 1, 3, 7, 30"}
+  # 404 {"detail":"Project #99 not found"} for an unknown id
+  # closed = status 'done' and done_at within the last days × 24 h, inclusive (done_week's comparison); a NULL
+  #   done_at is left out. Plane's completed items count, as #131 imports them Done with done_at = completed_at
+  # sections: one per module with closed tasks, by name case-insensitively, then No module; the counts line
+  #   follows that order. Newest done_at first within one; " · PR <pr_url>" only when set; a title's line
+  #   breaks collapse to one space. Days 1 reads "the last 1 day". Dates are UTC YYYY-MM-DD (start = now − days)
+  # none closed → the heading and "No tasks closed in the last 7 days." only
+  # filename: the project name with each run outside [A-Za-z0-9._-] as "-", ends' "-" and "." stripped
+  #   ("project" if empty), then -audit-<days>d-<today UTC>.md
+
 <ContextItem> = {"id":5,"parent_id":null,"kind":"item","title":"API conventions",
                  "description":"Every endpoint returns JSON.","content_md":"# API conventions\n\nEvery endpoint…\n",
                  "content_html":"<h1>API conventions</h1>\n<p>…</p>\n","source_path":null,"position":1.0,

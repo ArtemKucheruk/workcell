@@ -340,6 +340,16 @@ class TasksRepo:
             " WHERE t.status != 'done' GROUP BY p.id ORDER BY w.name, p.name, p.id"
         ).fetchall()
 
+    def closed(self, project_id: int, days: int) -> list[sqlite3.Row]:
+        """144 Q5: the project's done tasks with `done_at` in the last `days` × 24 h, inclusive, as the board's
+        done_week counts them; NULL `done_at` never compares. With the module's name as module, NULL with none."""
+        return self.conn.execute(
+            "SELECT t.id, t.title, t.done_at, t.pr_url, m.name AS module FROM tasks t"
+            " LEFT JOIN modules m ON m.id = t.module_id"
+            f" WHERE t.project_id = ? AND t.status = 'done' AND t.done_at >= {days_ago(int(days))}",
+            (project_id,),
+        ).fetchall()
+
     def done_recently(self) -> list[sqlite3.Row]:
         """Q6: tasks done in the last 30 days with their round count; the JOIN drops tasks with no rounds."""
         return self.conn.execute(

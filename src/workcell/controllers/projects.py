@@ -3,7 +3,7 @@ GitHub label) or delete one, get or put its context, and sync its GitHub issues 
 
 import os
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from ..dto.github_issues import IssuesSynced, PlaneSyncBody, PlaneSynced
 from ..dto.projects import ConnectBody, ConnectOut, ContextBody, ContextOut, ProjectOut, ProjectPatch, ProjectPatched
@@ -11,6 +11,7 @@ from ..handlers import github_issues
 from ..handlers import plane as plane_handler
 from ..handlers import projects as handler
 from ..server.deps import ContextItems, GitAdapter, PlaneAdapter, Projects, Runs, Tasks, Workspaces, transaction
+from .rounds import NOSNIFF
 
 router = APIRouter()
 
@@ -58,6 +59,14 @@ def sync_plane(project_id: int, plane: PlaneAdapter, body: PlaneSyncBody | None 
     """109 AC11: the handler opens its own transactions, so no write lock is held while Plane answers. 128: the
     board's `{"auto": true}` is throttled to one pull per project per 30 s; Q5: no body or `{}` always pulls."""
     return plane_handler.sync(transaction, plane, project_id, auto=bool(body and body.auto))
+
+
+@router.get("/api/projects/{project_id}/audit")
+def audit(project_id: int, projects: Projects, tasks: Tasks, days: str | None = None) -> Response:
+    """144 Q1: `days` as a plain string, so every bad value gets the handler's one 422."""
+    name, body = handler.audit(projects, tasks, project_id, days)
+    return Response(body, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', **NOSNIFF})
 
 
 @router.get("/api/projects/{project_id}/context")

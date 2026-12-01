@@ -227,6 +227,38 @@ function Card({ card, canRun, runTitle, onRun, moves, nudges, onEdit, onDelete, 
   )
 }
 
+const AUDITS = [[1, 'Last day'], [3, 'Last 3 days'], [7, 'Last 7 days'], [30, 'Last 30 days']]
+
+/**
+ * 144 AC12: the work-done audit's windows in a native popover, as the card's Move menu. Each is a plain GET link with
+ * `download`, so no X-Requested-By; frontend/server.js proxies /api/ from :3000.
+ */
+function DownloadAudit({ projectId }) {
+  return (
+    <>
+      <button type="button" popoverTarget="download-audit" className={`${button} [anchor-name:--download-audit]`}>
+        Download audit ▾
+      </button>
+      <div
+        id="download-audit"
+        popover="auto"
+        className={`${popover} w-44 p-1 open:grid [position-anchor:--download-audit] [position-area:bottom_span-right]`}
+      >
+        {AUDITS.map(([days, label]) => (
+          <a
+            key={days}
+            href={`/api/projects/${projectId}/audit?days=${days}`}
+            download
+            className="rounded px-2 py-1 text-sm hover:bg-raised"
+          >
+            {label}
+          </a>
+        ))}
+      </div>
+    </>
+  )
+}
+
 /** The selector of card `id`'s Move button, not its menu's items. */
 const moveButton = (id) => `[popovertarget="move-${id}"]:not([popovertargetaction])`
 
@@ -661,6 +693,7 @@ export function BoardPage() {
         <ActionButton action={() => boardAction(() => runNext(project.id))} disabled={!page.can_run} title={capHint}>
           Run next ▶
         </ActionButton>
+        <DownloadAudit projectId={project.id} />
         {page.hint && <p className={`basis-full text-sm ${muted}`}>{page.hint}</p>}
         {capHint && <p className={`basis-full text-sm ${muted}`}>{capHint}</p>}
         {/* 058 FE5, FE6: the last automatic sync's refusal, muted like the hint and not an alert: polls repeat it */}
