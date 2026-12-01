@@ -176,7 +176,9 @@ Loading, failures, times, and motion are the same on every page:
    header plus **+ New task**, **Run next**, and the hint for why runs are off, `legacy`'s included
    (`this repo runs the file-based /factory loop: …`, MVP §3.2 step 4). Under the hint, when
    the view-model's `factory_error` is set (the board's automatic `factory/` sync was refused, §6.4),
-   one muted line, `factory/: <factory_error>`, not an alert. Several tasks can run at once, each
+   one muted line, `factory/: <factory_error>`, not an alert. When the project's Plane settings are
+   complete (Settings' Sync now `ready`), the board syncs Plane on its own (128, §8.1); a refusal shows as
+   another muted line, `Plane: <detail>`. Several tasks can run at once, each
    card showing its own run. At the run cap (`runs_active >= max_concurrent_runs`, MVP §4.4) the
    header adds one muted line, `2 of 2 runs active`, and **Run**, **Retry**, and **Run next** are
    disabled with that text as their `title`; under the cap neither shows, and the line updates with the
@@ -764,6 +766,13 @@ Loading, failures, times, and motion are the same on every page:
       polite status line.
 
 ### 8.1 Board
+Plane auto sync (128): while the board is open and the project's Plane URL, slug, project ID, and key are all
+set, it sends `POST /api/projects/{id}/plane/sync` `{"auto":true}` on open, then 30 s after each call settles,
+and stops on leaving the page. The backend pulls a project at most once per 30 s (§6.1), so a second tab or a quick
+return makes no extra Plane call. New tasks appear with the 3 s board poll. A refusal with a status (bad key, rate
+limit, unreachable Plane) shows as one muted header line, `Plane: <detail>`, never an alert; the next sync that
+pulls clears it, and a throttled reply changes nothing. A backend that can't be reached shows only the offline
+banner.
 ```
 api-server · personal              Factory: ready ✓   [+ New task]  [Run next ▶]
 Filter by #id or title   Module

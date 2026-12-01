@@ -38,14 +38,27 @@ def project(client, plane):
     return pid
 
 
-def sync(client, pid):
-    return client.post(f"/api/projects/{pid}/plane/sync", headers=H, json={})
+@pytest.fixture(autouse=True)
+def window(monkeypatch):
+    """128: a fresh, injected clock per test, so one test's pull doesn't throttle the next."""
+    now = [1000.0]
+    monkeypatch.setattr(handler, "clock", lambda: now[0])
+    handler.LAST.clear()
+    yield now
+    handler.LAST.clear()
+
+
+def sync(client, pid, auto=False):
+    return client.post(f"/api/projects/{pid}/plane/sync", headers=H, json={"auto": True} if auto else {})
 
 
 def synced(client, pid) -> dict:
+    """A pull's counts; 128 AC8: every non-throttled 200 also says `"throttled": false`."""
     r = sync(client, pid)
     assert r.status_code == 200, r.text
-    return r.json()
+    out = r.json()
+    assert out.pop("throttled") is False
+    return out
 
 
 def refused(r, status=409) -> str:
@@ -208,6 +221,104 @@ def test_sync_unknown_project(client, plane):  # AC12
     assert refused(sync(client, 99), 404) == "Project #99 not found"
 
 
+# --- 128: the board's auto sync, one pull per project per 30 s ----------------------------------------
+
+THROTTLED = {"new": 0, "updated": 0, "skipped": 0, "throttled": True}
+
+
+def auto(client, pid) -> dict:
+    r = sync(client, pid, auto=True)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_auto_throttled(client, project, plane, window):  # 128 AC1
+    plane.items = [plane_item(1)]
+    assert auto(client, project) == {"new": 1, "updated": 0, "skipped": 0, "throttled": False}
+    n = len(plane.requests)
+    assert n > 0
+    window[0] += 29.9
+    assert auto(client, project) == THROTTLED
+    assert len(plane.requests) == n
+
+
+def test_auto_after_window(client, project, plane, window):  # 128 AC2, Q8
+    auto(client, project)
+    n = len(plane.requests)
+    window[0] += 30
+    assert auto(client, project)["throttled"] is False
+    assert len(plane.requests) > n
+
+
+def test_auto_per_project(client, project, plane):  # 128 AC3
+    other = connect(client, "/code/other")
+    configure(client, other, plane)
+    auto(client, project)
+    n = len(plane.requests)
+    assert auto(client, other)["throttled"] is False
+    assert len(plane.requests) > n
+
+
+def test_sync_now_ignores_window(client, project, plane):  # 128 AC4
+    auto(client, project)
+    n = len(plane.requests)
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 0}
+    assert len(plane.requests) > n
+
+
+def test_sync_now_starts_window(client, project, plane, window):  # 128 AC5
+    synced(client, project)
+    n = len(plane.requests)
+    window[0] += 10
+    assert auto(client, project) == THROTTLED
+    assert len(plane.requests) == n
+
+
+def test_refusal_starts_window(client, project, plane, window):  # 128 AC6
+    plane.fail[""] = 401
+    assert refused(sync(client, project, auto=True)) == "Plane refused the API key: check it in project Settings"
+    n = len(plane.requests)
+    assert n == 1
+    window[0] += 5
+    assert auto(client, project) == THROTTLED
+    assert len(plane.requests) == n
+
+
+def test_auto_race(client, project, plane):  # 128 AC7
+    import threading
+
+    from workcell.adapters.plane import Plane
+    from workcell.server.deps import transaction
+    out, start = [], threading.Barrier(2)
+
+    def run():
+        start.wait()
+        out.append(handler.sync(transaction, Plane(), project, auto=True).throttled)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(out) == [False, True]
+    assert [r["path"] for r in plane.requests].count(BASE) == 1
+
+
+def test_plain_replies_unchanged(client, project, plane):  # 128 AC8, Q5
+    plane.items = [plane_item(1)]
+    r = client.post(f"/api/projects/{project}/plane/sync", headers=H)  # no body at all
+    assert r.status_code == 200 and r.json() == {"new": 1, "updated": 0, "skipped": 0, "throttled": False}
+    r = client.post(f"/api/projects/{project}/plane/sync", headers=H, json={"auto": False, "other": 1})
+    assert r.json() == {"new": 0, "updated": 0, "skipped": 1, "throttled": False}
+    # refusals keep their 109 codes and details, auto or not
+    assert refused(sync(client, 99, auto=True), 404) == "Project #99 not found"
+    configure(client, project, plane, plane_project_id="")
+    assert refused(sync(client, project, auto=True)).startswith("Plane sync needs")
+    # 108's GitHub reply has no `throttled` key
+    from workcell.controllers.projects import sync_github_issues
+    assert set(sync_github_issues.__annotations__["return"].model_fields) == {"new", "updated", "skipped"}
+
+
 # --- Mark done in Plane (AC13–AC15) -------------------------------------------------------------
 
 
@@ -291,6 +402,20 @@ def test_docs():  # AC21
     mvp = (root / "docs/MVP.md").read_text()
     assert "Plane sync (109) is the one outbound call" in mvp and "- Plane sync (109): project Settings'" in mvp
     assert "Approved, but Plane wasn't updated" in (root / "src/workcell/fctl.md").read_text()
+
+
+def test_docs_auto_sync():  # 128 AC14
+    from pathlib import Path
+    root = Path(__file__).parents[2]
+    api = (root / "docs/data-model-and-api.md").read_text()
+    for text in ('{"auto":true}', '"throttled":true}', '"throttled":false}', "less than 30 s", "failures included",
+                 "a backend restart allows one immediate pull"):
+        assert text in api, text
+    ui = (root / "docs/ui.md").read_text()
+    assert "Plane auto sync (128)" in ui and ui.count("`Plane: <detail>`") >= 2
+    mvp = (root / "docs/MVP.md").read_text()
+    assert "While\n  a project's board is open, it also syncs periodically" in mvp
+    assert "no periodic sync, no webhooks" in mvp  # line 44, GitHub's, stays
 
 
 # --- The key is a secret (AC16) ------------------------------------------------------------------

@@ -359,8 +359,14 @@ POST /api/projects/12/github-issues/sync                          (108: Settings
   #     before the first write) · 500 "gh issue list printed no JSON: …". Every refusal writes nothing
 
 POST /api/projects/12/plane/sync                                  (109: Settings, Plane's Sync now; no fctl)
-→ {}
-← 200 {"new":2,"updated":1,"skipped":5}                           # the SPA shows "Synced Plane: 2 new, …"
+→ {}                                                              # or no body; 128: the board sends {"auto":true}
+← 200 {"new":2,"updated":1,"skipped":5,"throttled":false}         # the SPA shows "Synced Plane: 2 new, …"
+← 200 {"new":0,"updated":0,"skipped":0,"throttled":true}          # 128: an auto sync inside the window
+  # 128: every 200 carries "throttled". Every pull, {} or auto, sets the project's last-pull time when it starts
+  #   (after the 404 and the "Plane sync needs…" 409, before the first Plane call), failures included. An
+  #   {"auto":true} sync less than 30 s after it returns the throttled reply at once, with no Plane call; {} always
+  #   pulls. The window is per project and in memory (a backend restart allows one immediate pull), and the check
+  #   and the claim are under one lock, so two tabs at once make one pull
   # Plane's REST API v1 at the saved plane_api_url only, each request with X-API-Key: <key> (30 s timeout, no
   #   redirects followed): GET /api/v1/workspaces/<slug>/projects/<pid>/ (its identifier), …/states/ (id → group),
   #   and …/work-items/?per_page=100 (…/issues/ when work-items/ is a 404, on older servers), following

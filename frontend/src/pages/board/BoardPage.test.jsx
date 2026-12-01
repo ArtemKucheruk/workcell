@@ -1497,3 +1497,78 @@ test('117 AC12: with no filter, Up and Down stay enabled, Backlog keeps its add 
   await open(board())
   expect(column('Backlog').textContent).toContain('Add one with + New task')
 })
+
+// --- 128: Plane auto sync ------------------------------------------------------------------
+
+const PLANE_SYNC = '/api/projects/3/plane/sync'
+const PLANE = { plane_api_url: 'https://plane.example', plane_workspace: 'acme', plane_project_id: 'p-1', plane_key_set: true }
+const PULLED = [200, { new: 0, updated: 0, skipped: 0, throttled: false }]
+const KEY_REFUSED = 'Plane refused the API key: check it in project Settings'
+const planeSyncs = (fetch) => sends(fetch, 'POST', PLANE_SYNC)
+const planeLine = () => screen.queryByText(/^Plane: /)
+
+/** The board at fake time 0, its project's Plane settings `plane`, the sync answering `reply`. */
+async function openPlane(plane = PLANE, reply = PULLED) {
+  vi.useFakeTimers()
+  const responses = { [`GET ${BOARD}`]: [200, board({}, { project: { ...PROJECT, ...plane } })], [`POST ${PLANE_SYNC}`]: reply }
+  const fetch = mockFetch(responses)
+  const view = renderAt('/projects/3')
+  await advance(0)
+  return { fetch, responses, ...view }
+}
+
+test('128 AC9: with Plane configured, the board auto syncs on mount and again 30 s after that call settles', async () => {
+  const { fetch } = await openPlane()
+  const calls = planeSyncs(fetch)
+  expect(calls).toHaveLength(1)
+  expect(JSON.parse(calls[0][1].body)).toEqual({ auto: true })
+  expect(calls[0][1].headers['X-Requested-By']).toBe('fctl')
+  await advance(29999)
+  expect(planeSyncs(fetch)).toHaveLength(1)
+  await advance(1)
+  expect(planeSyncs(fetch)).toHaveLength(2)
+  expect(JSON.parse(planeSyncs(fetch)[1][1].body)).toEqual({ auto: true })
+})
+
+test.each(['plane_api_url', 'plane_workspace', 'plane_project_id', 'plane_key_set'])(
+  '128 AC10: with %s empty, the board never syncs Plane',
+  async (field) => {
+    const { fetch } = await openPlane({ ...PLANE, [field]: field === 'plane_key_set' ? false : '' })
+    await advance(45000)
+    expect(loads(fetch)).toBeGreaterThan(10)
+    expect(planeSyncs(fetch)).toHaveLength(0)
+  },
+)
+
+test('128 AC11: after the board unmounts, no more Plane syncs', async () => {
+  const { fetch, unmount } = await openPlane()
+  expect(planeSyncs(fetch)).toHaveLength(1)
+  unmount()
+  await advance(90000)
+  expect(planeSyncs(fetch)).toHaveLength(1)
+})
+
+test("128 AC12: a sync's refusal is one muted Plane: line under the header, not an alert; the next pull clears it", async () => {
+  const { responses } = await openPlane(PLANE, [409, { detail: KEY_REFUSED }])
+  const line = planeLine()
+  expect(line.textContent).toBe(`Plane: ${KEY_REFUSED}`)
+  expect(screen.getAllByText(/^Plane: /)).toHaveLength(1)
+  expect(header().contains(line)).toBe(true)
+  expect(line.tagName).toBe('P')
+  expect(line.className).toMatch(/(^|\s)text-muted(\s|$)/)
+  expect(line.className).toMatch(/(^|\s)text-sm(\s|$)/)
+  expect(line.closest('[role="alert"]')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  responses[`POST ${PLANE_SYNC}`] = PULLED
+  await advance(30000)
+  expect(planeLine()).toBeNull()
+})
+
+test('128 AC13: a throttled reply changes nothing on screen; a Plane: line already showing stays', async () => {
+  const { fetch, responses } = await openPlane(PLANE, [409, { detail: KEY_REFUSED }])
+  expect(planeLine().textContent).toBe(`Plane: ${KEY_REFUSED}`)
+  responses[`POST ${PLANE_SYNC}`] = [200, { new: 0, updated: 0, skipped: 0, throttled: true }]
+  await advance(30000)
+  expect(planeSyncs(fetch)).toHaveLength(2)
+  expect(planeLine().textContent).toBe(`Plane: ${KEY_REFUSED}`)
+})

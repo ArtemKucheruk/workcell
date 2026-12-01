@@ -3,16 +3,25 @@ docs/MVP.md §4.5). The project's backlog and unstarted work items become Backlo
 `plane:<slug>/<project id>/<item id>`, through #108's upsert. AC11: the project is read in one transaction and the
 tasks are written in another, so no SQLite write lock waits on Plane. No detail here names the API key."""
 
+import threading
+import time
+
 from ..adapters.plane import Plane
 from ..domain.enums import Status
 from ..domain.errors import Conflict, DomainError, Failed, NotFound
-from ..dto.github_issues import IssuesSynced
+from ..dto.github_issues import PlaneSynced
 from ..lib.plane_item import description, key, parse_key
 from ..repositories.projects import ProjectsRepo
 from ..repositories.tasks import TasksRepo
 from .factory_import import upsert
 
 GROUPS = ("backlog", "unstarted")  # AC8, Q8: not triage
+# 128 Q1: the board's auto sync pulls a project at most once per WINDOW seconds. In memory, keyed by project id,
+# so a backend restart allows one immediate pull. ponytail: one process; several workers would each keep a LAST.
+WINDOW = 30
+LAST: dict[int, float] = {}
+LOCK = threading.Lock()
+clock = time.monotonic  # tests monkeypatch handler.clock
 NEEDS = "Plane sync needs the API URL, workspace slug, project ID and API key: fill them in project Settings"
 
 
@@ -43,13 +52,28 @@ def groups(states: list) -> dict[str, str]:
     return {s["id"]: s.get("group") for s in states if isinstance(s, dict) and isinstance(s.get("id"), str)}
 
 
-def sync(tx, plane: Plane, project_id: int) -> IssuesSynced:
-    """AC6–AC12: every check, and every Plane call, before the first write."""
+def claim(project_id: int, auto: bool) -> bool:
+    """128 AC5, AC7, Q3, Q8: read the last pull, compare, and store now, all under one lock. False only for an auto
+    sync less than WINDOW seconds after the last pull started. A `{}` pull never checks, but always stores."""
+    with LOCK:
+        now = clock()
+        last = LAST.get(project_id)
+        if auto and last is not None and now - last < WINDOW:
+            return False
+        LAST[project_id] = now
+        return True
+
+
+def sync(tx, plane: Plane, project_id: int, auto: bool = False) -> PlaneSynced:
+    """AC6–AC12: every check, and every Plane call, before the first write. 128 Q2: the window is claimed once the
+    project and its settings pass, just before the first Plane call, so a refused pull still starts it (AC6)."""
     with tx() as conn:
         project = ProjectsRepo(conn).for_plane(project_id)
     if project is None:
         raise NotFound(f"Project #{project_id} not found")
     url, api_key, slug, pid = settings(project)
+    if not claim(project_id, auto):
+        return PlaneSynced(new=0, updated=0, skipped=0, throttled=True)
     identifier = plane.project(url, api_key, slug, pid)["identifier"]
     group = groups(plane.states(url, api_key, slug, pid))
     items = sorted((i for i in map(item, plane.items(url, api_key, slug, pid)) if group.get(i["state"]) in GROUPS),
@@ -67,7 +91,7 @@ def sync(tx, plane: Plane, project_id: int) -> IssuesSynced:
                              description(i.get("description_stripped"), identifier, i["sequence_id"]),
                              Status.BACKLOG, now)[1]
             counts[outcome] += 1
-    return IssuesSynced(**counts)
+    return PlaneSynced(**counts)
 
 
 def completed(states: list) -> str:

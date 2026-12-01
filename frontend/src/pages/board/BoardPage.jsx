@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Link, useParams } from 'react-router'
 import { listModules } from '../../api/modules.js'
 import { boardPage } from '../../api/pages.js'
+import { syncPlane } from '../../api/projects.js'
 import { runNext, runTask } from '../../api/runs.js'
 import { createTask, deleteTask, editTask, moveTask } from '../../api/tasks.js'
 import { ActionButton } from '../../components/ActionButton.jsx'
@@ -422,6 +423,38 @@ function BoardSkeleton() {
   )
 }
 
+/** 128: the auto sync's wait after each call settles; the backend throttles to one Plane pull per 30 s. */
+const PLANE_EVERY = 30000
+
+/**
+ * 128 Q7: while `ready`, an auto Plane sync on mount and then PLANE_EVERY after each call settles, until unmount or
+ * `id`/`ready` changes. Returns the last refusal's detail for this `id`, else null. Q6: only a rejection with a
+ * `status` sets it (OfflineBanner covers the rest); AC13: a throttled reply leaves it, any other 200 clears it.
+ */
+function usePlaneSync(id, ready) {
+  const [refusal, setRefusal] = useState(null) // {id, detail}
+  useEffect(() => {
+    if (!ready) return
+    let live = true
+    let timer
+    const pull = async () => {
+      try {
+        const out = await syncPlane(id, true)
+        if (live && !out?.throttled) setRefusal(null)
+      } catch (e) {
+        if (live && e?.status) setRefusal({ id, detail: e.message })
+      }
+      if (live) timer = setTimeout(pull, PLANE_EVERY)
+    }
+    pull()
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [id, ready])
+  return refusal?.id === id ? refusal.detail : null
+}
+
 /** docs/ui.md §8 item 3, §8.1. */
 export function BoardPage() {
   const { id } = useParams()
@@ -449,6 +482,10 @@ export function BoardPage() {
     setSaid(on ? `${plural(n, 'task')} ${n === 1 ? 'matches' : 'match'}.` : '')
   })
   const name = page?.project.name
+  // 128 AC9, Q7: ProjectSettingsPage's `ready`; a boolean, so the 3 s board poll doesn't restart the sync loop
+  const plane = page?.project
+  const planeReady = Boolean(plane?.plane_api_url && plane?.plane_workspace && plane?.plane_project_id && plane?.plane_key_set)
+  const planeError = usePlaneSync(id, planeReady)
   useEffect(() => {
     if (name) document.title = `${name} · Workcell`
   }, [name])
@@ -608,6 +645,8 @@ export function BoardPage() {
         {capHint && <p className={`basis-full text-sm ${muted}`}>{capHint}</p>}
         {/* 058 FE5, FE6: the last automatic sync's refusal, muted like the hint and not an alert: polls repeat it */}
         {page.factory_error && <p className={`basis-full text-sm ${muted}`}>{`factory/: ${page.factory_error}`}</p>}
+        {/* 128 AC12: the board's last Plane auto sync refusal, muted the same way */}
+        {planeError && <p className={`basis-full text-sm ${muted}`}>{`Plane: ${planeError}`}</p>}
       </ProjectHeader>
       {error && <OfflineBanner />}
       {actionError && <ErrorMessage error={actionError} />}
