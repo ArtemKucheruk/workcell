@@ -29,5 +29,10 @@ export const syncFactory = (id) =>
 export const syncGithubIssues = (id) =>
   api(`/api/projects/${encodeURIComponent(id)}/github-issues/sync`, { method: 'POST', body: {} })
 
-/** 109 AC19: the Plane project's backlog and unstarted work items as Backlog tasks; the reply is `{new, updated, skipped}`. */
-export const syncPlane = (id) => api(`/api/projects/${encodeURIComponent(id)}/plane/sync`, { method: 'POST', body: {} })
+/**
+ * 109 AC19: the Plane project's backlog and unstarted work items as Backlog tasks; the reply is
+ * `{new, updated, skipped, throttled}`. 128: the board's `auto` sync is throttled to one pull per project per 30 s;
+ * Settings' Sync now sends `{}`, which always pulls.
+ */
+export const syncPlane = (id, auto = false) =>
+  api(`/api/projects/${encodeURIComponent(id)}/plane/sync`, { method: 'POST', body: auto ? { auto: true } : {} })

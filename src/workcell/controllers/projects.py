@@ -5,7 +5,7 @@ import os
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ..dto.github_issues import IssuesSynced
+from ..dto.github_issues import IssuesSynced, PlaneSyncBody, PlaneSynced
 from ..dto.projects import ConnectBody, ConnectOut, ContextBody, ContextOut, ProjectOut, ProjectPatch, ProjectPatched
 from ..handlers import github_issues
 from ..handlers import plane as plane_handler
@@ -54,9 +54,10 @@ def sync_github_issues(project_id: int, git: GitAdapter) -> IssuesSynced:
 
 
 @router.post("/api/projects/{project_id}/plane/sync")
-def sync_plane(project_id: int, plane: PlaneAdapter) -> IssuesSynced:
-    """109 AC11: the handler opens its own transactions, so no write lock is held while Plane answers."""
-    return plane_handler.sync(transaction, plane, project_id)
+def sync_plane(project_id: int, plane: PlaneAdapter, body: PlaneSyncBody | None = None) -> PlaneSynced:
+    """109 AC11: the handler opens its own transactions, so no write lock is held while Plane answers. 128: the
+    board's `{"auto": true}` is throttled to one pull per project per 30 s; Q5: no body or `{}` always pulls."""
+    return plane_handler.sync(transaction, plane, project_id, auto=bool(body and body.auto))
 
 
 @router.get("/api/projects/{project_id}/context")

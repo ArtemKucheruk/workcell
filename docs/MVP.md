@@ -699,8 +699,10 @@ Rules:
   label's) as Backlog tasks through `gh issue list`, and Create PR's body says `Closes #<n>` for them.
 - Plane sync (109): project Settings' **Sync now** imports a Plane project's backlog and unstarted work
   items (plane.so or self-hosted, REST API v1) as Backlog tasks with the same rerun rules, and, when *Mark
-  done in Plane* is on, approving such a task sets its item to the project's first completed state. No
-  webhooks, periodic sync, pushing tasks to Plane, or `fctl` command; the key isn't in an OS keychain.
+  done in Plane* is on, approving such a task sets its item to the project's first completed state. While
+  a project's board is open, it also syncs periodically (128: on open, then every 30 s, at most one Plane pull
+  per project per 30 s). No webhooks, background sync with no board open, pushing tasks to Plane, or `fctl`
+  command; the key isn't in an OS keychain.
 - `/factory-submit` for changes made without the factory.
 - Dashboard, project code page with README landing and a branch picker.
 - The local safety measures in §4.5.
