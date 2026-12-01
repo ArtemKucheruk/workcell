@@ -526,6 +526,26 @@ export function BoardPage() {
     refresh()
   }
 
+  /**
+   * 129 AC2–AC8: Reload board. With Plane ready, a forced pull (`{}`, no throttle; it also restarts the backend's 30 s
+   * window) worded like Settings' Sync now; else a plain refetch. Q1: a refusal still refetches, like a move.
+   */
+  async function reload() {
+    setActionError(null)
+    setSaid('')
+    try {
+      if (planeReady) {
+        const out = await syncPlane(project.id)
+        setSaid(`Synced Plane: ${out.new} new, ${out.updated} updated, ${out.skipped} skipped`)
+      } else {
+        setSaid('Board reloaded')
+      }
+    } catch (err) {
+      setActionError(err)
+    }
+    refresh()
+  }
+
   /** The one move path, for drops and the Move menu: `Moved #3 Task 3 <words>.` */
   function move(card, status, at, words, focus = null) {
     boardAction(() => moveTask(card.id, status, at), { said: `Moved #${card.id} ${card.title} ${words}.`, reload: true, focus })
@@ -653,7 +673,19 @@ export function BoardPage() {
       <p role="status" className="sr-only">
         {said}
       </p>
-      <TaskFilter filter={filter} modules={modules?.modules ?? []} />
+      {/* 129 Q2: the reload button at the filter row's right end, without changing the shared TaskFilter */}
+      <div className="flex items-end justify-between gap-3">
+        <TaskFilter filter={filter} modules={modules?.modules ?? []} />
+        {/* 129 Q3: smallButton has no focus style of its own */}
+        <ActionButton
+          action={reload}
+          title="Reload board"
+          aria-label="Reload board"
+          className={`${smallButton} mb-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+        >
+          <span aria-hidden="true">↻</span>
+        </ActionButton>
+      </div>
       {filter.on && !Object.values(page.columns).flat().some(filter.keep) && <NoMatch text="No tasks match." filter={filter} />}
       <div className="mt-2 grid items-start gap-4 md:grid-cols-4">
         {Object.entries(LABELS).map(([status, label]) => {

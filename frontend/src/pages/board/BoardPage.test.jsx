@@ -1572,3 +1572,111 @@ test('128 AC13: a throttled reply changes nothing on screen; a Plane: line alrea
   expect(planeSyncs(fetch)).toHaveLength(2)
   expect(planeLine().textContent).toBe(`Plane: ${KEY_REFUSED}`)
 })
+
+// --- 129: Reload board ---------------------------------------------------------------------
+
+const reloadButton = () => screen.getByRole('button', { name: 'Reload board' })
+const COUNTED = [200, { new: 2, updated: 1, skipped: 5, throttled: false }]
+
+test('129 AC1: one Reload board button with a title and an aria-hidden ↻, on the filter row, not in the header', async () => {
+  await openPlane()
+  expect(screen.getAllByRole('button', { name: 'Reload board' })).toHaveLength(1)
+  const button = reloadButton()
+  expect(button.title).toBe('Reload board')
+  expect(button.textContent).toBe('↻')
+  expect(button.querySelector('[aria-hidden="true"]').textContent).toBe('↻')
+  expect(header().contains(button)).toBe(false)
+  expect(button.parentElement.contains(screen.getByLabelText('Filter by #id or title'))).toBe(true)
+})
+
+test('129 AC2, AC3, AC4: with Plane configured, a click forces one sync with {}, then refetches, then says the counts', async () => {
+  const { fetch, responses } = await openPlane()
+  responses[`POST ${PLANE_SYNC}`] = COUNTED
+  const before = planeSyncs(fetch).length
+  fetch.mockClear()
+  fireEvent.click(reloadButton())
+  expect(sent(fetch, 'POST', PLANE_SYNC)).toEqual({})
+  expect(loads(fetch)).toBe(0)
+  await advance(0)
+  expect(planeSyncs(fetch)).toHaveLength(1)
+  expect(before).toBe(1)
+  expect(loads(fetch)).toBe(1) // well before the 3 s poll
+  const urls = fetched(fetch)
+  expect(urls.indexOf(BOARD)).toBeGreaterThan(urls.indexOf(PLANE_SYNC))
+  expect(status().textContent).toBe('Synced Plane: 2 new, 1 updated, 5 skipped')
+})
+
+test.each(['plane_api_url', 'plane_workspace', 'plane_project_id', 'plane_key_set'])(
+  '129 AC5: with %s empty, a click only refetches and says Board reloaded',
+  async (field) => {
+    const { fetch } = await openPlane({ ...PLANE, [field]: field === 'plane_key_set' ? false : null })
+    fetch.mockClear()
+    fireEvent.click(reloadButton())
+    await advance(0)
+    expect(planeSyncs(fetch)).toHaveLength(0)
+    expect(loads(fetch)).toBe(1)
+    expect(status().textContent).toBe('Board reloaded')
+  },
+)
+
+test('129 AC6: while the sync is pending the button is disabled and busy, a second click sends nothing', async () => {
+  const { fetch } = await openPlane()
+  fetch.mockClear()
+  let settle
+  fetch.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
+  fireEvent.click(reloadButton())
+  await advance(0)
+  const button = reloadButton()
+  expect(button.disabled).toBe(true)
+  expect(button.getAttribute('aria-busy')).toBe('true')
+  fireEvent.click(button)
+  expect(planeSyncs(fetch)).toHaveLength(1)
+  settle(new Response(JSON.stringify(COUNTED[1]), { status: 200 }))
+  await advance(0)
+  expect(reloadButton().disabled).toBe(false)
+  expect(reloadButton().hasAttribute('aria-busy')).toBe(false)
+  expect(planeSyncs(fetch)).toHaveLength(1)
+})
+
+test.each([409, 500])('129 AC7, Q1: a %i from the forced sync shows in the alert, the status stays empty, no Plane: line', async (code) => {
+  const { fetch, responses } = await openPlane()
+  responses[`POST ${PLANE_SYNC}`] = [code, { detail: KEY_REFUSED }]
+  fetch.mockClear()
+  fireEvent.click(reloadButton())
+  await advance(0)
+  expect(screen.getByRole('alert').textContent).toBe(KEY_REFUSED)
+  expect(status().textContent).toBe('')
+  expect(planeLine()).toBeNull()
+  expect(loads(fetch)).toBe(1)
+})
+
+test("129 AC8: a click clears an earlier alert and status before its own result", async () => {
+  const { fetch, responses } = await openPlane()
+  responses[`POST ${PLANE_SYNC}`] = [409, { detail: KEY_REFUSED }]
+  fireEvent.click(reloadButton())
+  await advance(0)
+  expect(screen.getByRole('alert').textContent).toBe(KEY_REFUSED)
+  responses[`POST ${PLANE_SYNC}`] = COUNTED
+  fireEvent.click(reloadButton())
+  expect(screen.queryByRole('alert')).toBeNull()
+  await advance(0)
+  expect(status().textContent).toBe('Synced Plane: 2 new, 1 updated, 5 skipped')
+  let settle
+  fetch.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
+  fireEvent.click(reloadButton())
+  expect(status().textContent).toBe('')
+  settle(new Response(JSON.stringify(COUNTED[1]), { status: 200 }))
+  await advance(0)
+})
+
+test('129 AC9: a native type=button that takes Tab focus and shows a focus-visible ring', async () => {
+  await openPlane()
+  const button = reloadButton()
+  expect(button.tagName).toBe('BUTTON')
+  expect(button.type).toBe('button')
+  expect(button.tabIndex).toBe(0)
+  button.focus()
+  expect(document.activeElement).toBe(button)
+  expect(button.className).toMatch(/(^|\s)focus-visible:outline-2(\s|$)/)
+  expect(button.className).toMatch(/(^|\s)focus-visible:outline-accent(\s|$)/)
+})

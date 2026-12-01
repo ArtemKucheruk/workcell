@@ -178,7 +178,9 @@ Loading, failures, times, and motion are the same on every page:
    the view-model's `factory_error` is set (the board's automatic `factory/` sync was refused, §6.4),
    one muted line, `factory/: <factory_error>`, not an alert. When the project's Plane settings are
    complete (Settings' Sync now `ready`), the board syncs Plane on its own (128, §8.1); a refusal shows as
-   another muted line, `Plane: <detail>`. Several tasks can run at once, each
+   another muted line, `Plane: <detail>`. A ↻ **Reload board** button at the filter row's right end pulls
+   Plane at once (skipping the 30 s throttle) when it's configured, then refetches the board (129, §8.1).
+   Several tasks can run at once, each
    card showing its own run. At the run cap (`runs_active >= max_concurrent_runs`, MVP §4.4) the
    header adds one muted line, `2 of 2 runs active`, and **Run**, **Retry**, and **Run next** are
    disabled with that text as their `title`; under the cap neither shows, and the line updates with the
@@ -773,10 +775,20 @@ return makes no extra Plane call. New tasks appear with the 3 s board poll. A re
 limit, unreachable Plane) shows as one muted header line, `Plane: <detail>`, never an alert; the next sync that
 pulls clears it, and a throttled reply changes nothing. A backend that can't be reached shows only the offline
 banner.
+
+Reload board (129): an icon-only `[↻]` button at the right end of the filter row, above the columns (not in the
+header), named and titled "Reload board"; a native button, so Tab and Enter or Space work, with a visible focus
+ring. With Plane configured as above, a click sends a forced `POST /api/projects/{id}/plane/sync` `{}`, which
+skips the throttle and also restarts the backend's 30 s window, then refetches the board; the status region says
+`Synced Plane: 2 new, 1 updated, 5 skipped`, Settings' Sync now wording. Without Plane it only refetches and says
+`Board reloaded`. A refusal (409/500) shows its detail in the board's alert, not the muted `Plane:` line, and the
+board is still refetched. While the pull is in flight the button is disabled and busy (its spinner holds still
+under prefers-reduced-motion).
 ```
 api-server · personal              Factory: ready ✓   [+ New task]  [Run next ▶]
 Filter by #id or title   Module
-[login               ]   [All modules ▾]      ← ?q=login&module=<id|none>; Module only with modules
+[login               ]   [All modules ▾]                                                                [↻]
+                                                  ← ?q=login&module=<id|none>; Module only with modules
 ┌ Backlog 3 ──────────┐ ┌ In progress 1 ─────────────┐ ┌ Review 2 ──────────────────┐ ┌ Done 5 ─────────┐
 │ #14 Export CSV      │ │ #13 Audit log              │ │ #12 Rate-limit login       │ │ #9 Health       │
 │[Delete] [Move] [Run]│ │ (● running) agent_review   │ │ (waiting on you)           │ │ 1 round         │
