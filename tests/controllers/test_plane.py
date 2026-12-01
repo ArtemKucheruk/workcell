@@ -90,8 +90,9 @@ def test_sync_calls_plane(client, project, plane):  # AC6
     assert synced(client, project) == {"new": 3, "updated": 0, "skipped": 0}
     paths = [r["path"] for r in plane.requests]
     assert paths == [BASE, BASE + "states/", BASE + "states/", BASE + "states/", BASE + "work-items/",
-                     BASE + "work-items/", BASE + "members/"]  # 6 states and 3 items, 2 a page; 132 AC1: members
-    assert plane.requests[-2]["query"]["cursor"] == ["2:1:0"] and plane.requests[-2]["query"]["per_page"] == ["100"]
+                     BASE + "work-items/", BASE + "members/", BASE + "labels/"]  # 6 states and 3 items, 2 a page;
+    # 132 AC1: members; 143 AC1: labels
+    assert plane.requests[-3]["query"]["cursor"] == ["2:1:0"] and plane.requests[-3]["query"]["per_page"] == ["100"]
     assert {r["key"] for r in plane.requests} == {PLANE_KEY}
 
 
@@ -813,3 +814,204 @@ def test_assignee_on_pages(client, project, plane):  # 132 AC15
     page = client.get(f"/api/pages/tasks/{one}").json()["task"]
     assert (page["assignee_name"], page["assignee_avatar_url"]) == ("ana", "https://cdn.example/a.png")
     assert client.get(f"/api/pages/tasks/{two}").json()["task"]["assignee_name"] is None
+
+
+# --- 143: a task's module from the work item's Plane labels -----------------------------------------------
+
+LABELS = [{"id": "l-bug", "name": "Bug"}, {"id": "l-feat", "name": " FeaTure "}, {"id": "l-fe", "name": "Frontend"}]
+
+
+@pytest.fixture
+def mods(client, project, plane):
+    """Project modules `bug` (created first) and `feature`; Plane's labels are LABELS."""
+    plane.labels = LABELS
+    made = {}
+    for name in ("bug", "feature"):
+        r = client.post(f"/api/projects/{project}/modules", headers=H, json={"name": name})
+        assert r.status_code == 201, r.text
+        made[name] = r.json()["id"]
+    return made
+
+
+def moduled(n):
+    return sql("SELECT module_id FROM tasks WHERE import_key = ?", (key(n),))[0][0]
+
+
+def module_rows():
+    return sql("SELECT id, name, description_md FROM modules ORDER BY id")
+
+
+def labelled(n, *labels, **extra):
+    return plane_item(n, **extra) | {"labels": list(labels)}
+
+
+def started(n, ran):
+    tid = row(n)["id"]
+    if ran == "run":
+        sql("INSERT INTO runs (task_id, session_id, status, log_path, started_at) VALUES (?, 's', 'succeeded', 'l', ?)",
+            (tid, T))
+    else:
+        sql("INSERT INTO rounds (task_id, n, trigger, base_sha, created_at) VALUES (?, 1, 'initial', 'abc', ?)",
+            (tid, T))
+
+
+def test_labels_called_once(client, project, plane, mods):  # 143 AC1
+    plane.items = [labelled(n, "l-bug") for n in range(1, 6)]
+    synced(client, project)
+    paths = [r["path"] for r in plane.requests]
+    assert paths.count(BASE + "labels/") == 1
+    assert paths.index(BASE + "labels/") > max(i for i, p in enumerate(paths) if p == BASE + "work-items/")
+    assert {r["key"] for r in plane.requests} == {PLANE_KEY}
+
+
+def test_labels_paginated(client, project, plane, mods):  # 143 AC1: a `results` answer works too
+    plane.labels = {"results": LABELS, "next_page_results": False, "next_cursor": None}
+    plane.items = [labelled(1, "l-bug")]
+    synced(client, project)
+    assert moduled(1) == mods["bug"]
+
+
+def test_label_sets_module(client, project, plane, mods):  # 143 AC2, AC3
+    plane.items = [labelled(1, "l-bug"), labelled(2, "l-feat")]
+    synced(client, project)
+    assert (moduled(1), moduled(2)) == (mods["bug"], mods["feature"])
+
+
+@pytest.mark.parametrize("labels", [["l-bug", "l-feat"], ["l-feat", "l-bug"]])
+def test_several_matches_lowest_id(client, project, plane, mods, labels):  # 143 AC4
+    plane.items = [labelled(1, *labels)]
+    synced(client, project)
+    assert moduled(1) == mods["bug"]
+
+
+@pytest.mark.parametrize("extra", [{"labels": ["l-fe"]}, {"labels": []}, {}, {"labels": None},
+                                   {"labels": ["l-unknown"]}, {"labels": [5, None]}])
+def test_no_matching_label(client, project, plane, mods, extra):  # 143 AC5, AC6
+    plane.items = [plane_item(1) | extra]
+    synced(client, project)
+    assert moduled(1) is None
+
+
+@pytest.mark.parametrize("entry, found", [({"id": "l-bug"}, "bug"), ({"id": "l-x", "name": " FEATURE"}, "feature"),
+                                          ({"id": "l-bug", "name": "feature"}, "bug"), ({"name": "Frontend"}, None)])
+def test_label_objects(client, project, plane, mods, entry, found):  # 143 AC7
+    plane.items = [plane_item(1) | {"labels": [entry]}]
+    synced(client, project)
+    assert moduled(1) == (found and mods[found])
+
+
+def test_label_removed_clears(client, project, plane, mods):  # 143 AC8
+    plane.items = [labelled(1, "l-bug")]
+    synced(client, project)
+    plane.items = [labelled(1)]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert moduled(1) is None
+
+
+def test_label_changed_and_hand_set(client, project, plane, mods):  # 143 AC9, Q6
+    plane.items = [labelled(1, "l-bug"), labelled(2, "l-feat")]
+    synced(client, project)
+    plane.items = [labelled(1, "l-feat"), labelled(2, "l-feat")]
+    synced(client, project)
+    assert moduled(1) == mods["feature"]
+    for labels, found in ((["l-feat"], mods["feature"]), (["l-fe"], None)):
+        r = client.patch(f"/api/tasks/{row(2)['id']}", headers=H, json={"module_id": mods["bug"]})
+        assert r.status_code == 200, r.text
+        plane.items = [labelled(1, "l-feat"), labelled(2, *labels)]
+        synced(client, project)
+        assert moduled(2) == found
+
+
+def test_module_change_counts(client, project, plane, mods):  # 143 AC10
+    plane.items = [labelled(1, "l-bug")]
+    synced(client, project)
+    events = app_events(1)
+    plane.items = [labelled(1, "l-feat")]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+    assert app_events(1) == events
+
+
+@pytest.mark.parametrize("ran", ["run", "round"])
+def test_started_keeps_module(client, project, plane, mods, ran):  # 143 AC11
+    plane.items = [labelled(1, "l-bug")]
+    synced(client, project)
+    started(1, ran)
+    for labels in (["l-feat"], []):
+        plane.items = [labelled(1, *labels)]
+        assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+        assert moduled(1) == mods["bug"]
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_labels_forbidden_degrades(client, project, plane, mods, status):  # 143 AC12, Q4
+    plane.members = [ANA]
+    plane.items = [labelled(1, "l-bug"), labelled(2, "l-feat")]
+    synced(client, project)
+    before = module_rows()
+    plane.fail["labels/"] = status
+    plane.items = [labelled(1, "l-feat", name="Renamed") | {"assignees": ["m-a"]}, labelled(2, state="s-s"),
+                   plane_item(3) | {"labels": [{"id": "l-bug", "name": "Bug"}]}]
+    assert synced(client, project) == {"new": 1, "updated": 2, "skipped": 0}
+    assert row(1)["title"] == "Renamed" and row(2)["status"] == "in_progress" and assigned(1)[0] == "ana"
+    assert (moduled(1), moduled(2), moduled(3)) == (mods["bug"], mods["feature"], None)
+    assert module_rows() == before
+
+
+@pytest.mark.parametrize("status, code", [(401, 409), (429, 409), (502, 500), ("html", 500)])
+def test_labels_errors_fail(client, project, plane, mods, status, code):  # 143 AC13
+    plane.items = [labelled(1, "l-bug")]
+    synced(client, project)
+    before = module_rows()
+    plane.fail["labels/"] = status
+    plane.items = [labelled(1, "l-feat", name="Renamed"), labelled(2, "l-bug")]
+    detail = refused(sync(client, project), code)
+    if status == 401:
+        assert detail == "Plane refused the API key: check it in project Settings"
+    if status == 429:
+        assert detail == "Plane's rate limit was hit: try again in a minute"
+    assert count() == 1 and row(1)["title"] == "Item 1" and moduled(1) == mods["bug"]
+    assert module_rows() == before
+
+
+def test_labels_non_list_fails(client, project, plane, mods):  # 143 AC13
+    plane.labels = {"detail": "odd"}
+    plane.items = [labelled(1, "l-bug")]
+    assert refused(sync(client, project), 500) == f"Plane answered no results list to {BASE}labels/"
+    assert count() == 0
+
+
+def test_labels_unreachable_fails(client, project, plane, mods, monkeypatch):  # 143 AC13
+    from workcell.domain.errors import Conflict
+
+    def labels(self, url, *args):
+        raise Conflict(f"can't reach {url}: check the API URL in project Settings")
+
+    monkeypatch.setattr(handler.Plane, "labels", labels)
+    plane.items = [labelled(1, "l-bug")]
+    assert refused(sync(client, project)).startswith("can't reach")
+    assert count() == 0
+
+
+def test_sync_never_writes_modules(client, project, plane, mods):  # 143 AC14
+    before = module_rows()
+    plane.labels = LABELS + [{"id": "l-new", "name": "Brand new"}]
+    plane.items = [labelled(1, "l-bug"), labelled(2, "l-new", "l-fe"), labelled(3, "l-feat")]
+    synced(client, project)
+    plane.items = [labelled(1), labelled(2, "l-new"), labelled(3, "l-bug")]
+    synced(client, project)
+    assert module_rows() == before
+
+
+def test_docs_modules():  # 143 AC17
+    from pathlib import Path
+    root = Path(__file__).parents[2]
+    api = (root / "docs/data-model-and-api.md").read_text()
+    for text in ("# 143: after members, one GET …/labels/", "trimmed and\n  #   case-insensitive",
+                 "the lowest module id on several matches; no match → NULL", "Written by the title's rule",
+                 "A 403 or 404 on labels/ isn't a refusal", "every existing task keeps its module_id",
+                 "Sync never creates, renames, or deletes modules"):
+        assert text in api, text
+    ui = (root / "docs/ui.md").read_text()
+    assert "A Plane label with a module's name sets that module on the task (143; item 19)." in ui
+    assert "- Plane sync (143): a Plane label with a module's name sets that module on the task" in ui

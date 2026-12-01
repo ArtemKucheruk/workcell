@@ -548,6 +548,7 @@ Loading, failures, times, and motion are the same on every page:
       hand move on the board is undone (Plane wins); one with a run or a round is left alone. With
       Mark done on, approving such a task sets its item to the
       project's first completed state; a failure shows on the Review page (item 5) as a warning.
+      A Plane label with a module's name sets that module on the task (143; item 19).
     - **Move** to another workspace (`PATCH /api/projects/{id}`).
     - **Danger zone**, the last section: **Delete project** (filled `danger`) opens the
       sidebar's project delete dialog (§8.4). On 204 the app goes to `/workspaces/{id}`.
@@ -777,6 +778,7 @@ Loading, failures, times, and motion are the same on every page:
       `N of M runs active`, as on the board. A refusal (404 empty module, 409 all blocked or the cap, 422) shows
       its detail in one page alert, which the next Run next clears; a success says `Started #<task_id>.` in a
       polite status line.
+    - Plane sync (143): a Plane label with a module's name sets that module on the task, until the factory starts it.
 
 ### 8.1 Board
 Plane auto sync (128): while the board is open and the project's Plane URL, slug, project ID, and key are all

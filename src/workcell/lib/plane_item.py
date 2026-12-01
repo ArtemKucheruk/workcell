@@ -1,6 +1,6 @@
 """109: a Plane work item's `tasks.import_key` (`plane:<slug>/<project id>/<item id>`) and an imported task's
 description (docs/data-model-and-api.md §5.1); 131: its `completed_at` as a `done_at`; 132: its first assignee's
-name and avatar URL. Pure."""
+name and avatar URL; 143: its module from its labels. Pure."""
 
 import re
 from datetime import UTC, datetime
@@ -84,3 +84,23 @@ def assignee(item: dict, members: dict[str, dict], api_url: str) -> tuple[str | 
         return None, None
     url = member.get("avatar_url")
     return name, avatar(url if isinstance(url, str) and url else member.get("avatar"), api_url)
+
+
+def module(item: dict, labels: dict[str, str], modules) -> int | None:
+    """143 AC2–AC7, Q3: the id of the project module (rows with `id`, `name`) named like one of the item's labels,
+    trimmed and case-folded in Python; the lowest id on several matches; None with none. A label is an id looked up
+    in `labels` (id → name), or (AC7) an object looked up by its id, else named by its own `name`. Unknown ids and
+    non-string entries are ignored."""
+    found = item.get("labels")
+    if not isinstance(found, list):
+        return None
+    names = set()
+    for entry in found:
+        if isinstance(entry, dict):
+            name = labels.get(entry["id"]) if isinstance(entry.get("id"), str) else None
+            name = entry.get("name") if name is None else name
+        else:
+            name = labels.get(entry) if isinstance(entry, str) else None
+        if isinstance(name, str) and name.strip():
+            names.add(name.strip().lower())
+    return min((m["id"] for m in modules if m["name"].strip().lower() in names), default=None)

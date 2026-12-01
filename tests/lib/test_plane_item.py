@@ -2,7 +2,8 @@
 
 import pytest
 
-from workcell.lib.plane_item import assignee, avatar, completed_at, description, key, member_name, parse_key
+from workcell.lib.plane_item import (assignee, avatar, completed_at, description, key, member_name, module,
+                                     parse_key)
 
 API = "https://plane.example.com"
 
@@ -71,3 +72,23 @@ def test_assignee_avatar_fallback():  # 132 AC9: avatar_url first, else avatar; 
                "b": {"id": "b", "display_name": "bo", "avatar_url": "javascript:alert(1)", "avatar": "/x.png"}}
     assert assignee({"assignees": ["a"]}, members, API) == ("ana", "https://plane.example.com/x.png")
     assert assignee({"assignees": ["b"]}, members, API) == ("bo", None)
+
+
+NAMES = {"l-bug": "Bug", "l-feat": " feature ", "l-fe": "Frontend"}
+MODULES = [{"id": 2, "name": "feature"}, {"id": 1, "name": "bug"}]  # for_project's order: by name, not id
+
+
+@pytest.mark.parametrize("labels, found", [
+    (["l-bug"], 1), (["l-feat"], 2), (["l-bug", "l-feat"], 1), (["l-feat", "l-bug"], 1),  # AC2–AC4
+    (["l-fe"], None), ([], None), (None, None), ("l-bug", None),  # AC5
+    (["l-unknown"], None), ([5, None, ["l-bug"]], None), (["l-unknown", "l-feat"], 2),  # AC6
+    ([{"id": "l-bug"}], 1), ([{"id": "l-x", "name": " FEATURE"}], 2), ([{"id": "l-bug", "name": "feature"}], 1),
+    ([{"name": "Bug"}], 1), ([{"id": 5, "name": "Frontend"}], None), ([{"id": "l-x"}], None),  # AC7
+])
+def test_module(labels, found):  # 143 AC16
+    assert module({"labels": labels}, NAMES, MODULES) == found
+    assert module({}, NAMES, MODULES) is None
+
+
+def test_module_no_modules():  # 143 Q5
+    assert module({"labels": ["l-bug"]}, NAMES, []) is None

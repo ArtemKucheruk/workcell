@@ -105,6 +105,14 @@ class Plane:
         except Missing:
             return []
 
+    def labels(self, url: str, key: str, slug: str, project_id: str) -> list | None:
+        """143 AC1, AC15: the project's labels ({id, name}), which name item labels; None when the key may not read
+        them (403 or 404), so the sync goes on and leaves every module as it is. A 401 stays a refusal."""
+        try:
+            return self.listed(url, key, self.base(slug, project_id) + "labels/", forbidden_missing=True)
+        except Missing:
+            return None
+
     def items(self, url: str, key: str, slug: str, project_id: str) -> list:
         """AC6, AC7: `work-items/`, else `issues/` on servers older than the rename."""
         path = self.base(slug, project_id)

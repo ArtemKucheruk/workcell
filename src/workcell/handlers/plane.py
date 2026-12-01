@@ -13,10 +13,11 @@ from ..adapters.plane import Plane
 from ..domain.enums import Status
 from ..domain.errors import Conflict, DomainError, Failed, NotFound
 from ..dto.github_issues import PlaneSynced
-from ..lib.plane_item import assignee, completed_at, description, key, parse_key
+from ..lib.plane_item import assignee, completed_at, description, key, module, parse_key
+from ..repositories.modules import ModulesRepo
 from ..repositories.projects import ProjectsRepo
 from ..repositories.tasks import TasksRepo
-from .factory_import import upsert
+from .factory_import import KEEP, upsert
 
 # AC8, Q8: not triage; 131: nor cancelled. State group → board column.
 GROUPS = {"backlog": Status.BACKLOG, "unstarted": Status.BACKLOG, "started": Status.IN_PROGRESS,
@@ -87,8 +88,14 @@ def sync(tx, plane: Plane, project_id: int, auto: bool = False) -> PlaneSynced:
     # 132 AC1: one members call per sync, after items and before the write transaction; [] on a 403/404 (AC8)
     members = {m["id"]: m for m in plane.members(url, api_key, slug, pid)
                if isinstance(m, dict) and isinstance(m.get("id"), str)}
+    # 143 AC1, AC12: one labels call, after members; None on a 403/404, which leaves every module as it is
+    labels = plane.labels(url, api_key, slug, pid)
+    names = None if labels is None else {
+        lab["id"]: lab["name"] for lab in labels
+        if isinstance(lab, dict) and isinstance(lab.get("id"), str) and isinstance(lab.get("name"), str)}
     counts = {"new": 0, "updated": 0, "skipped": 0}
     with tx() as conn:
+        modules = ModulesRepo(conn).for_project(project_id)  # 143 AC14: read only, never written
         tasks = TasksRepo(conn)
         now = tasks.lock()
         found = {i["id"]: tasks.by_import_key(key(slug, pid, i["id"])) for i in items}
@@ -99,7 +106,8 @@ def sync(tx, plane: Plane, project_id: int, auto: bool = False) -> PlaneSynced:
             outcome = upsert(tasks, project_id, found[i["id"]], key(slug, pid, i["id"]), i["name"].strip(),
                              description(i.get("description_stripped"), identifier, i["sequence_id"]),
                              GROUPS[group[i["state"]]], now, done_at=completed_at(i.get("completed_at")) or now,
-                             follow=True, assignee=assignee(i, members, url))[1]
+                             follow=True, assignee=assignee(i, members, url),
+                             module=KEEP if names is None else module(i, names, modules))[1]
             counts[outcome] += 1
     return PlaneSynced(**counts)
 

@@ -62,6 +62,27 @@ def test_members_other_errors(plane, status, error):  # 132 AC8, Q2
         Plane().members(plane.url, PLANE_KEY, "acme", "p-1")
 
 
+def test_labels(plane):  # 143 AC15
+    plane.labels = [{"id": "l-1", "name": "Bug"}]
+    assert Plane().labels(plane.url, PLANE_KEY, "acme", "p-1") == plane.labels
+    assert [(r["method"], r["path"], r["key"]) for r in plane.requests] == [("GET", BASE + "labels/", PLANE_KEY)]
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_labels_forbidden_is_none(plane, status):  # 143 AC15: None, unlike an empty list
+    plane.fail["labels/"] = status
+    assert Plane().labels(plane.url, PLANE_KEY, "acme", "p-1") is None
+    plane.fail.clear()
+    assert Plane().labels(plane.url, PLANE_KEY, "acme", "p-1") == []
+
+
+def test_labels_unauthorized_refused(plane):  # 143 AC15
+    plane.fail["labels/"] = 401
+    with pytest.raises(Conflict) as e:
+        Plane().labels(plane.url, PLANE_KEY, "acme", "p-1")
+    assert e.value.detail == adapter.REFUSED
+
+
 def test_forbidden_elsewhere_still_refused(plane):  # 132: request()'s 403 is unchanged for other callers
     plane.fail["states/"] = 403
     with pytest.raises(Conflict):
