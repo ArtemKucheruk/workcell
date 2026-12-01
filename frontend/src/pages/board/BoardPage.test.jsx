@@ -40,7 +40,10 @@ async function open(page, more = {}) {
 
 const loads = (fetch) => fetched(fetch).filter((url) => url === BOARD).length
 const header = () => document.querySelector('main header')
-const cardEl = (id) => screen.getByRole('link', { name: new RegExp(`^#${id} `) }).closest('li')
+// 145 Q1: the title link has the title alone; its id="task-<id>" finds the card
+const cardEl = (id) => document.getElementById(`task-${id}`).closest('li')
+/** 145: a card's `#id title`, from its id line and its title link. */
+const cardName = (li) => `${li.firstElementChild.textContent} ${li.querySelector('a').textContent}`
 const column = (label) => screen.getByRole('heading', { level: 2, name: new RegExp(`^${label} \\d+$`) }).closest('section')
 const sends = (fetch, method, url) => fetch.mock.calls.filter(([u, init]) => u === url && init?.method === method)
 
@@ -251,7 +254,7 @@ test('AC5: four columns in order with counts; cards in API order', async () => {
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
     'Backlog 2', 'In progress 1', 'Review 0', 'Done 3',
   ])
-  const ids = (label) => within(column(label)).queryAllByRole('link').map((a) => a.textContent)
+  const ids = (label) => [...column(label).querySelectorAll('li')].map(cardName)
   expect(ids('Backlog')).toEqual(['#5 Task 5', '#2 Task 2'])
   expect(ids('In progress')).toEqual(['#7 Task 7'])
   expect(ids('Review')).toEqual([])
@@ -270,9 +273,9 @@ test('AC6: empty columns say so; Backlog says how to add a task', async () => {
   }
 })
 
-test('AC7: a card links #id title to the task, drags by the card not the link, and shows titles as text', async () => {
+test('AC7: a card links its title to the task, drags by the card not the link, and shows titles as text', async () => {
   await open(board({ backlog: [card(14, 'backlog', { title: '<script>alert(1)</script>' })] }))
-  const link = screen.getByRole('link', { name: '#14 <script>alert(1)</script>' })
+  const link = screen.getByRole('link', { name: '<script>alert(1)</script>' })
   expect(link.getAttribute('href')).toBe('/tasks/14')
   expect(link.getAttribute('draggable')).toBe('false')
   expect(link.closest('li').getAttribute('draggable')).toBe('true')
@@ -308,7 +311,7 @@ test('AC10: a stage without a run shows the stage and no buttons but Delete and 
   await open(board({ in_progress: [card(13, 'in_progress', { stage: 'build' }), card(15, 'in_progress')] }))
   expect(within(cardEl(13)).getByText('build')).toBeTruthy()
   expect(cardButtons(13)).toEqual(['Delete', 'Move'])
-  expect([...cardEl(15).children].map(shown)).toEqual(['#15 Task 15', 'DeleteMove'])
+  expect([...cardEl(15).children].map(shown)).toEqual(['#15', 'Task 15', 'DeleteMove'])
 })
 
 test('AC11, 043 FE8, 046 FE2: a running card shows the ● running badge, its muted stage, how long ago it started, and no buttons', async () => {
@@ -381,7 +384,7 @@ test('AC14: done cards show N rounds, no chips or +/−; a null round shows neit
     expect(cardEl(id).querySelectorAll('[title]')).toHaveLength(0)
     expect(cardEl(id).textContent).not.toMatch(/\+\d|−/)
   }
-  expect(shown(cardEl(10))).toBe('#10 Task 10DeleteMove')
+  expect(shown(cardEl(10))).toBe('#10Task 10DeleteMove')
 })
 
 test('AC15: every backlog card has Run, which runs it and reloads; review and done cards have only Delete and Move', async () => {
@@ -491,7 +494,7 @@ test('AC21: a refused move shows its detail in the board alert and reloads', asy
   expect((await screen.findByRole('alert')).textContent).toBe('run #41 active')
   await waitFor(() => expect(loads(fetch)).toBe(2))
   expect(sent(fetch, 'PATCH', '/api/tasks/13')).toEqual({ status: 'review', position: 1 })
-  expect(within(column('In progress')).getByRole('link', { name: '#13 Task 13' })).toBeTruthy()
+  expect(within(column('In progress')).getByRole('link', { name: 'Task 13' })).toBeTruthy()
 })
 
 // --- 044: card states and drop feedback ------------------------------------------------
@@ -507,7 +510,7 @@ const ALL = {
 }
 const OK = (id, status) => [200, { id, status, stage: null }]
 /** The cards marked with data-drop, as [link text, before|after]. */
-const marked = () => [...document.querySelectorAll('[data-drop]')].map((li) => [li.querySelector('a').textContent, li.dataset.drop])
+const marked = () => [...document.querySelectorAll('[data-drop]')].map((li) => [cardName(li), li.dataset.drop])
 /** The headings of the columns marked with data-over. */
 const highlighted = () => [...document.querySelectorAll('section[data-over]')].map((s) => s.querySelector('h2').textContent)
 const status = () => screen.getByRole('status')
@@ -616,7 +619,7 @@ test('FE6: the line takes no room: during a dragover each list holds just its ca
   expect(marked()).toEqual([['#2 Task 2', 'before']])
   for (const [label, ids] of [['Backlog', [1, 2, 3]], ['In progress', [7]]]) {
     const items = [...column(label).querySelector('ol').children]
-    expect(items.map((el) => [el.tagName, el.querySelector('a').textContent])).toEqual(ids.map((n) => ['LI', `#${n} Task ${n}`]))
+    expect(items.map((el) => [el.tagName, cardName(el)])).toEqual(ids.map((n) => ['LI', `#${n} Task ${n}`]))
   }
   const li = cardEl(2)
   expect(li.className).toMatch(cls('relative'))
@@ -739,7 +742,7 @@ test('FE14: a refused menu move shows in the board alert, not the status region,
   await waitFor(() => expect(loads(fetch)).toBe(2))
   expect(sent(fetch, 'PATCH', '/api/tasks/1')).toEqual({ status: 'review', position: 1 })
   expect(status().textContent).toBe('')
-  expect(within(column('Backlog')).getByRole('link', { name: '#1 Task 1' })).toBeTruthy()
+  expect(within(column('Backlog')).getByRole('link', { name: 'Task 1' })).toBeTruthy()
 })
 
 test("FE15: after a menu move's reload, focus is on the moved card's Move button, in its new column or in place", async () => {
@@ -749,7 +752,7 @@ test("FE15: after a menu move's reload, focus is on the moved card's Move button
   responses[`GET ${BOARD}`] = [200, board({ backlog: [card(2, 'backlog'), card(3, 'backlog')], review: [card(1, 'review', { position: 1 })] })]
   const moveButton = (id) => within(cardEl(id)).getByRole('button', { name: 'Move' })
   pick(1, 'Review')
-  await waitFor(() => expect(within(column('Review')).queryByRole('link', { name: '#1 Task 1' })).toBeTruthy())
+  await waitFor(() => expect(within(column('Review')).queryByRole('link', { name: 'Task 1' })).toBeTruthy())
   await waitFor(() => expect(document.activeElement).toBe(moveButton(1)))
   expect(column('Review').contains(document.activeElement)).toBe(true)
   document.activeElement.blur()
@@ -877,13 +880,13 @@ test('AC29: the board reloads 3000 ms after the last load settles and shows the 
   const fetch = mockFetch(responses)
   renderAt('/projects/3')
   await advance(0)
-  expect(within(column('In progress')).getByRole('link', { name: '#13 Task 13' })).toBeTruthy()
+  expect(within(column('In progress')).getByRole('link', { name: 'Task 13' })).toBeTruthy()
   responses[`GET ${BOARD}`] = [200, board({ review: [card(13, 'review', { stage: 'human_review', waiting: true })] })]
   await advance(2999)
   expect(loads(fetch)).toBe(1)
   await advance(1)
   expect(loads(fetch)).toBe(2)
-  expect(within(column('Review')).getByRole('link', { name: '#13 Task 13' })).toBeTruthy()
+  expect(within(column('Review')).getByRole('link', { name: 'Task 13' })).toBeTruthy()
   expect(within(column('In progress')).getByText('No tasks')).toBeTruthy()
 })
 
@@ -1013,7 +1016,7 @@ test("048 FE4: after a save's reload, focus is on card 14's Move button", async 
   responses[`GET ${BOARD}`] = [200, board({ backlog: [card(15, 'backlog'), { ...CSV, title: 'Export CSV v2' }] })]
   type(titleBox(form), 'Export CSV v2')
   fireEvent.click(form.getByRole('button', { name: 'Save' }))
-  await screen.findByRole('link', { name: '#14 Export CSV v2' })
+  await screen.findByRole('link', { name: 'Export CSV v2' })
   await waitFor(() => expect(document.activeElement).toBe(moveOf(14)))
 })
 
@@ -1047,7 +1050,7 @@ test('048 FE6: a poll that lands while the Edit form is open leaves the typed Ti
   responses[`GET ${BOARD}`] = [200, board({ backlog: [{ ...CSV, title: 'Renamed elsewhere', description_md: 'Changed elsewhere' }] })]
   await advance(3000)
   expect(loads(fetch)).toBe(2)
-  expect(screen.getByRole('link', { name: '#14 Renamed elsewhere' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Renamed elsewhere' })).toBeTruthy()
   expect(form.getByRole('form', { name: 'Edit #14' })).toBeTruthy()
   expect(titleBox(form).value).toBe('Export CSV v2')
   expect(descriptionBox(form).value).toBe('Typed *here*')
@@ -1124,8 +1127,9 @@ test("130 AC13: the delete dialog of a card with imported_from null has no won't
 const AVATAR = 'https://cdn.example/a.png'
 const assigneeOf = (id) => within(cardEl(id)).queryByRole('img', { name: /^Assigned to / })
 
+// 145 AC7: a Done card's lone avatar keeps its own label, so these use Done cards
 test('132 AC16: a card with an assignee and an avatar URL shows the image inside "Assigned to <name>"', async () => {
-  await open(board({ backlog: [card(1, 'backlog', { assignee_name: 'Ana Lee', assignee_avatar_url: AVATAR })] }))
+  await open(board({ done: [card(1, 'done', { assignee_name: 'Ana Lee', assignee_avatar_url: AVATAR })] }))
   const avatar = within(cardEl(1)).getByRole('img', { name: 'Assigned to Ana Lee' })
   expect(avatar.getAttribute('title')).toBe('Ana Lee')
   const img = avatar.querySelector('img')
@@ -1134,14 +1138,14 @@ test('132 AC16: a card with an assignee and an avatar URL shows the image inside
 })
 
 test('132 AC17: a card with a name and no avatar URL shows the initials, with the same accessible name', async () => {
-  await open(board({ backlog: [card(1, 'backlog', { assignee_name: 'Ana Lee', assignee_avatar_url: null })] }))
+  await open(board({ done: [card(1, 'done', { assignee_name: 'Ana Lee', assignee_avatar_url: null })] }))
   const avatar = assigneeOf(1)
   expect(avatar.getAttribute('aria-label')).toBe('Assigned to Ana Lee')
   expect([avatar.querySelector('img'), avatar.textContent]).toEqual([null, 'AL'])
 })
 
 test('132 AC18: an avatar that fails to load falls back to the initials', async () => {
-  await open(board({ backlog: [card(1, 'backlog', { assignee_name: 'Ana Lee', assignee_avatar_url: AVATAR })] }))
+  await open(board({ done: [card(1, 'done', { assignee_name: 'Ana Lee', assignee_avatar_url: AVATAR })] }))
   fireEvent.error(assigneeOf(1).querySelector('img'))
   expect([assigneeOf(1).querySelector('img'), assigneeOf(1).textContent]).toEqual([null, 'AL'])
 })
@@ -1153,6 +1157,97 @@ test('132 AC19: a card without an assignee shows no avatar, initials, or Assigne
   expect(cardEl(1).textContent).not.toContain('Assigned to')
 })
 
+// --- 145: the card's id line, title link, and property chips --------------------------------------
+
+const ANA = { assignee_name: 'Ana Lee', assignee_avatar_url: null }
+const FRONTEND = { module: { id: 7, name: 'frontend' } }
+const chipRow = (id) => cardEl(id).querySelector('[data-avatar], [title^="Module:"]')?.closest('.flex-wrap') ?? null
+
+test('145 AC1: the first line is the id, small and muted, outside the link', async () => {
+  await open(board({ backlog: [card(132, 'backlog')] }))
+  const first = cardEl(132).firstElementChild
+  expect(first.textContent).toBe('#132')
+  expect(first.className).toMatch(cls('text-xs'))
+  expect(first.className).toMatch(cls('text-muted'))
+  expect(cardEl(132).textContent.startsWith('#132')).toBe(true)
+  expect(document.getElementById('task-132').textContent).not.toContain('#132')
+})
+
+test('145 AC2: the title alone is the link, with its href and id; Move and Run are described by it', async () => {
+  await open(board({ backlog: [card(132, 'backlog', { title: 'Rate-limit login' })] }))
+  const link = screen.getByRole('link', { name: 'Rate-limit login' })
+  expect([link.getAttribute('href'), link.id, link.getAttribute('draggable')]).toEqual(['/tasks/132', 'task-132', 'false'])
+  expect(within(cardEl(132)).getByRole('button', { name: 'Move' }).getAttribute('aria-describedby')).toBe('task-132')
+  expect(within(cardEl(132)).getByRole('button', { name: 'Run' }).getAttribute('aria-describedby')).toBe('task-132')
+})
+
+test('145 AC3: one wrapping row holds the module chip, then the assignee, after the title', async () => {
+  await open(board({ backlog: [card(1, 'backlog', { ...FRONTEND, ...ANA })] }))
+  const row = chipRow(1)
+  const [module, assignee] = row.children
+  expect(module.getAttribute('title')).toBe('Module: frontend')
+  expect(assignee.querySelector('[data-avatar]')).toBeTruthy()
+  expect(row.previousElementSibling).toBe(document.getElementById('task-1'))
+})
+
+test('145 AC4: the module chip is a tag icon and the name, bordered in line, rounded-md, in one neutral look', async () => {
+  await open(board({ backlog: [card(1, 'backlog', FRONTEND), card(2, 'backlog', { module: { id: 5, name: 'backend' } })] }))
+  const [a, b] = [1, 2].map((id) => cardEl(id).querySelector('[title^="Module:"]'))
+  expect(a.textContent).toBe('Module: frontend')
+  expect(a.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
+  for (const c of ['border', 'border-line', 'rounded-md', 'text-xs']) expect(a.className).toMatch(cls(c))
+  expect(a.className).not.toMatch(cls('rounded-full'))
+  expect(b.className).toBe(a.className) // no per-module class
+})
+
+test('145 AC5, AC9: a card with neither a module nor an assignee has no chips, no row, no Module: or Assigned to', async () => {
+  await open(board({ backlog: [card(1, 'backlog', { module: null, assignee_name: null })] }))
+  expect(chipRow(1)).toBeNull()
+  expect(cardEl(1).querySelector('[data-avatar], svg[aria-hidden="true"] + .sr-only')).toBeNull()
+  expect(cardEl(1).textContent).not.toMatch(/Module:|Assigned to/)
+})
+
+test('145 AC6: a card that isn\'t done shows a chip with the decorative avatar and the name, read "Assigned to <name>"', async () => {
+  await open(board({ in_progress: [card(1, 'in_progress', ANA)] }))
+  const name = within(cardEl(1)).getByText('Ana Lee')
+  expect(name.textContent).toBe('ALAssigned to Ana Lee') // the initials are the avatar's, hidden from assistive tech
+  expect(name.querySelector('.sr-only').textContent).toBe('Assigned to ')
+  for (const c of ['border', 'border-line', 'rounded-md']) expect(name.className).toMatch(cls(c))
+  expect(name.querySelector('[data-avatar]').getAttribute('aria-hidden')).toBe('true')
+  expect(within(cardEl(1)).queryByRole('img')).toBeNull()
+})
+
+test('145 AC7: a Done card shows the avatar alone, named "Assigned to <name>", with no visible name', async () => {
+  await open(board({ done: [card(1, 'done', ANA)] }))
+  const avatar = within(cardEl(1)).getByRole('img', { name: 'Assigned to Ana Lee' })
+  expect(avatar.getAttribute('title')).toBe('Ana Lee')
+  expect(cardEl(1).textContent).not.toContain('Ana Lee')
+})
+
+test('145 AC8: a card with no avatar URL shows the initials in its chip', async () => {
+  await open(board({ backlog: [card(1, 'backlog', ANA)] }))
+  expect(cardEl(1).querySelector('[data-avatar]').textContent).toBe('AL')
+})
+
+test('145 AC10: Blocked, the status line, rounds, and the buttons follow the chip row; the card stays draggable', async () => {
+  const blocker = { id: 9, title: 'Base', status: 'backlog' }
+  await open(board({
+    in_progress: [card(1, 'in_progress', {
+      ...FRONTEND, ...ANA, blocked: true, blocked_by: [blocker], blocks: [], stage: 'build', round: 1, verdicts: {}, additions: 1, deletions: 0,
+    })],
+  }))
+  const kids = [...cardEl(1).children]
+  const at = (el) => kids.indexOf(el)
+  const row = chipRow(1)
+  const blocked = within(cardEl(1)).getByText(/^Blocked by/).closest('p')
+  const buttons = within(cardEl(1)).getByRole('button', { name: 'Move' }).parentElement
+  expect(at(row)).toBeLessThan(at(blocked))
+  expect(at(blocked)).toBeLessThan(at(buttons))
+  expect(cardEl(1).getAttribute('draggable')).toBe('true')
+  expect(cardEl(1).className).toMatch(cls('bg-raised'))
+  expect(cardEl(1).className).toMatch(cls('has-focus-visible:ring-accent'))
+})
+
 test("048 FE9, 105 AC3: the dialog's Delete sends DELETE, closes, reloads without the card, says Deleted #14, and focuses + New task", async () => {
   const { fetch, responses } = await open(board({ backlog: [CSV, card(15, 'backlog')] }), { 'DELETE /api/tasks/14': [204] })
   responses[`GET ${BOARD}`] = [200, board({ backlog: [card(15, 'backlog')] })]
@@ -1162,7 +1257,7 @@ test("048 FE9, 105 AC3: the dialog's Delete sends DELETE, closes, reloads withou
   await waitFor(() => expect(loads(fetch)).toBe(2))
   expect(sent(fetch, 'DELETE', '/api/tasks/14')).toBeUndefined()
   expect(dialog.open).toBe(false)
-  await waitFor(() => expect(screen.queryByRole('link', { name: '#14 Export CSV' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Export CSV' })).toBeNull())
   expect(status().textContent).toBe('Deleted #14 Export CSV.')
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '+ New task' }))
   expect(screen.queryByRole('alert')).toBeNull()
@@ -1311,7 +1406,7 @@ const LISTED = {
   no_module: {},
 }
 
-test('112 AC20: a card with a module shows its name as a text pill; a card without one shows none', async () => {
+test('112 AC20: a card with a module shows its name as a text chip; a card without one shows none', async () => {
   await open(board({ backlog: [card(12, 'backlog', { module: { id: 7, name: 'frontend' } }), card(13, 'backlog', { module: null })] }))
   const pill = within(cardEl(12)).getByText('frontend')
   expect(pill.closest('span').textContent).toBe('Module: frontend') // text, not a color only
@@ -1363,7 +1458,7 @@ const search = () => screen.getByRole('searchbox', { name: 'Filter by #id or tit
 const typeIn = (value) => fireEvent.change(search(), { target: { value } })
 const moduleFilter = () => document.getElementById('task-filter-module')
 /** The shown cards' ids, column by column. */
-const shownIds = () => [...document.querySelectorAll('main section li')].map((li) => Number(/^#(\d+)/.exec(li.querySelector('a').textContent)[1]))
+const shownIds = () => [...document.querySelectorAll('main section li')].map((li) => Number(/^#(\d+)/.exec(cardName(li))[1]))
 const headings = () => [...document.querySelectorAll('main section h2')].map((h) => h.textContent)
 
 test('117 AC1: a labelled search field under the header; the Module select only when the project has modules', async () => {

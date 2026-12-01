@@ -45,3 +45,12 @@ test('046 FE21: the chevron turns, and the dragged card, popovers, and the offli
   expect(tokens(card)).toContain('motion-safe:transition-opacity')
   expect(tokens(card)).toContain('data-dragging:opacity-50')
 })
+
+test('145 AC11: the chip icons are inline SVG; no icon dependency', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(src, '..', 'package.json'), 'utf8'))
+  expect(Object.keys(pkg.dependencies).sort()).toEqual([
+    '@fontsource-variable/ibm-plex-sans', '@fontsource-variable/jetbrains-mono', '@xyflow/react', 'highlight.js', 'preline',
+    'react', 'react-dom', 'react-router',
+  ])
+  expect(fs.readFileSync(path.join(src, 'components', 'Badge.jsx'), 'utf8')).toMatch(/<svg aria-hidden="true"/)
+})
