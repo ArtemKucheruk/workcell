@@ -189,16 +189,22 @@ Loading, failures, times, and motion are the same on every page:
    closes it. Its **Module** select (the shared Select) offers **No module**, the default, then the
    project's modules (`GET /api/projects/{id}/modules`, loaded once); the pick goes out as `module_id`, null
    for No module (112). Clicking a card opens the task detail.
-   - A card whose task has a module shows its name as a small pill (text on the `raised` token, not a color);
-     a card with none shows no pill (112).
+   - 145: a card reads top to bottom: its id (`#132`, small and muted), the title (the card's link), then a
+     wrapping row of small property chips (1 px `line` border, `rounded-md`): the module, then the assignee.
+     No module and no assignee, no row. Everything else follows as before.
+   - A card whose task has a module shows a module chip: a tag icon (inline SVG) and its name, in one neutral
+     look for every module, never a color; a card with none shows no chip (112, 145). The task page shows the
+     same chip.
    - Cards move by drag and drop (native HTML5, no library). While a card is dragged it dims,
      the column under the pointer gets an `accent` ring, and an `accent` line marks the gap the
      drop takes. No line shows where the drop would leave the card where it is.
-   - 132: a card synced from Plane with an assignee shows a small round avatar at the end of its title
-     row: the assignee's image (`<img alt="" referrerpolicy="no-referrer" loading="lazy">`, loaded
+   - 132, 145: a card synced from Plane with an assignee shows a small round avatar in the chip row, after
+     the module: the assignee's image (`<img alt="" referrerpolicy="no-referrer" loading="lazy">`, loaded
      straight from Plane), or their initials (`Ana Lee` → `AL`) when there's no avatar URL or the image
-     fails to load. Its accessible name is `Assigned to <name>` and its tooltip the name, so it is never
-     image-only. A card without an assignee shows nothing.
+     fails to load. A card that isn't done shows it in a chip with the full name, read `Assigned to Ana Lee`
+     (the avatar is hidden from screen readers there). A Done card shows the avatar alone: its accessible
+     name is `Assigned to <name>` and its tooltip the name, so it is never image-only. A card without an
+     assignee shows nothing.
    - Each card also has a **Move** menu, a native popover: the other three columns, then **Up**
      and **Down** on Backlog cards (no Up on the top card, no Down on the bottom one). A column
      puts the card at its bottom; Up and Down move it one place, so Backlog reorders without
@@ -259,7 +265,7 @@ Loading, failures, times, and motion are the same on every page:
      status (`run #N <status>`, and for a running run its start as a relative time:
      `run #41 running · started 5m ago`), and beside Run or Retry the hint for why runs are
      off. The row wraps on narrow screens. Under it, the status line: the status pill and
-     stage, the module pill when the task has a module (112), branch, Review, and an **Export** button.
+     stage, the module chip when the task has a module (112; the board's tag-icon chip, 145), branch, Review, and an **Export** button.
      108: a task imported from a GitHub issue (`task.issue_url`) shows an `Issue #12` link to the issue
      beside the branch.
    - 132: a Plane task with an assignee shows an `Assignee: <avatar> <name>` line under the status line,
@@ -808,18 +814,25 @@ Filter by #id or title   Module
 [login               ]   [All modules ▾]                                                                [↻]
                                                   ← ?q=login&module=<id|none>; Module only with modules
 ┌ Backlog 3 ──────────┐ ┌ In progress 1 ─────────────┐ ┌ Review 2 ──────────────────┐ ┌ Done 5 ─────────┐
-│ #14 Export CSV      │ │ #13 Audit log              │ │ #12 Rate-limit login       │ │ #9 Health       │
-│[Delete] [Move] [Run]│ │ (● running) agent_review   │ │ (waiting on you)           │ │ 1 round         │
-├─────────────────────┤ │ r1 sec ✓ ux ✓ ui · code ✗  │ │ r2 sec ✓ ux ✓ ui ✓ code ✓  │ │[Delete] [Move]  │
-│ #15 Dark mode       │ │ started 5m ago             │ │ +126 −9                    │ ├─────────────────┤
-│[Delete] [Move] [Run]│ │           [Delete] [Move]  │ │           [Delete] [Move]  │ │ #8 Login UX     │
-├─────────────────────┤ └────────────────────────────┘ ├────────────────────────────┤ │ 3 rounds        │
-│ #16 Rename env vars │                                │▌#11 Webhooks               │ │[Delete] [Move]  │
-│[Delete] [Move] [Run]│                                │▌(escalated)                │ └─────────────────┘
-└─────────────────────┘                                │▌r2 sec ✗ ux ✓ ui ✓ code ✓  │
-                                                       │▌+88 −4                     │
-                                                       │▌          [Delete] [Move]  │
+│ #14                 │ │ #13                        │ │ #12                        │ │ #9              │
+│ Export CSV          │ │ Audit log                  │ │ Rate-limit login           │ │ Health          │
+│ [⌂ api]             │ │ [⌂ backend] [(AL) Ana Lee] │ │ (waiting on you)           │ │ [⌂ api] (AL)    │
+│[Delete] [Move] [Run]│ │ (● running) agent_review   │ │ r2 sec ✓ ux ✓ ui ✓ code ✓  │ │ 1 round         │
+├─────────────────────┤ │ r1 sec ✓ ux ✓ ui · code ✗  │ │ +126 −9                    │ │[Delete] [Move]  │
+│ #15                 │ │ started 5m ago             │ │           [Delete] [Move]  │ ├─────────────────┤
+│ Dark mode           │ │           [Delete] [Move]  │ ├────────────────────────────┤ │ #8              │
+│[Delete] [Move] [Run]│ └────────────────────────────┘ │▌#11                        │ │ Login UX        │
+├─────────────────────┤                                │▌Webhooks                   │ │ 3 rounds        │
+│ #16                 │                                │▌(escalated)                │ │[Delete] [Move]  │
+│ Rename env vars     │                                │▌r2 sec ✗ ux ✓ ui ✓ code ✓  │ └─────────────────┘
+│[Delete] [Move] [Run]│                                │▌+88 −4                     │
+└─────────────────────┘                                │▌          [Delete] [Move]  │
                                                        └────────────────────────────┘
+card (145): the id, small and muted; the title, the card's link; then a wrapping row of property chips,
+  drawn [ ]: 1 px line border, rounded-md, small text. [⌂ module] is a tag icon and the module's name,
+  one neutral look for every module; [(AL) Ana Lee] the assignee's avatar (image, or initials) and name,
+  read "Assigned to Ana Lee". A Done card shows the avatar (AL) alone, named "Assigned to Ana Lee" with
+  the name as its tooltip. No module, no module chip; no assignee, no avatar; neither, no row.
 pills, drawn ( ): a status is outlined in its token: Backlog muted, In progress accent,
   Review warning, Done success. (● running) is outlined accent; its dot pulses, and holds
   still under prefers-reduced-motion. (waiting on you) is filled warning, (escalated) filled

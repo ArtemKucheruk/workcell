@@ -14,6 +14,9 @@ export const danger =
 // 049: a settings page's titled block, under a rule; its h2 drops the heading scale's margins with m-0
 export const section = 'grid gap-3 border-t border-line pt-6'
 
+// 145 AC4, AC6, Q5: a board card's property chip (module, assignee): small, bordered in line, rounded-md, not a status pill
+export const chip = 'inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-xs whitespace-nowrap'
+
 // Q6: one field for every page; the opacity keeps a disabled box looking disabled
 export const field = 'rounded-md border border-line bg-surface px-2 py-1 disabled:opacity-50'
 

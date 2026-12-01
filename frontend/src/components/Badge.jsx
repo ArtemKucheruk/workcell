@@ -1,4 +1,4 @@
-import { muted } from './styles.js'
+import { chip, muted } from './styles.js'
 
 /** 043: the one set of status labels, in the board's column order (Q9). */
 export const LABELS = { backlog: 'Backlog', in_progress: 'In progress', review: 'Review', done: 'Done' }
@@ -25,9 +25,18 @@ export const EscalatedPill = () => <span className={`${pill} border-danger bg-da
 // 097 Q8: the Settings page's marker for the active account, which Auto prefers
 export const PreferredPill = () => <span className={`${pill} border-accent text-accent`}>preferred</span>
 
-/** 112 AC20, AC22: a task's module, its name as text on the raised token; a fact, not a state, so no tone. */
+/**
+ * 112 AC20, AC22: a task's module, its name as text; a fact, not a state, so no tone.
+ * 145 AC4, Q4: a chip with a tag icon, one neutral look for every module, on the board and the task page alike.
+ */
 export const ModulePill = ({ name }) => (
-  <span className={`${pill} border-line bg-raised text-fg`} title={`Module: ${name}`}>
+  <span className={`${chip} text-fg`} title={`Module: ${name}`}>
+    <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="size-3 shrink-0 text-muted">
+      <path
+        fillRule="evenodd"
+        d="M2 2.75A.75.75 0 0 1 2.75 2h4.69a.75.75 0 0 1 .53.22l6.25 6.25a.75.75 0 0 1 0 1.06l-4.69 4.69a.75.75 0 0 1-1.06 0L2.22 7.97A.75.75 0 0 1 2 7.44V2.75ZM5 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"
+      />
+    </svg>
     <span className="sr-only">Module: </span>
     {name}
   </span>

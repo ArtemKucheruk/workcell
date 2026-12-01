@@ -15,7 +15,7 @@ import { NotFound } from '../../components/NotFound.jsx'
 import { ProjectHeader } from '../../components/ProjectHeader.jsx'
 import { Select } from '../../components/Select.jsx'
 import { Block, ButtonBlock, ProjectHeaderSkeleton, Skeleton } from '../../components/Skeleton.jsx'
-import { button, danger, field, muted, popover, smallButton } from '../../components/styles.js'
+import { button, chip, danger, field, muted, popover, smallButton } from '../../components/styles.js'
 import { NoMatch, TaskFilter, useTaskFilter } from '../../components/TaskFilter.jsx'
 import { Time } from '../../components/Time.jsx'
 import { usePoll } from '../../hooks/usePoll.js'
@@ -167,6 +167,23 @@ function MoveMenu({ card, moves, nudges, onEdit }) {
   )
 }
 
+/**
+ * 132 AC16–AC19, 145 AC6–AC9: a Plane task's first assignee, reusing #132's Avatar; nothing without one.
+ * Not done: a chip of the decorative avatar and the name, read "Assigned to <name>" (Q2). Done: the avatar alone,
+ * named by its own label and tooltip; its round border is its chip (Q3).
+ */
+function Assignee({ card }) {
+  if (!card.assignee_name) return null
+  if (card.status === 'done') return <Avatar name={card.assignee_name} url={card.assignee_avatar_url} />
+  return (
+    <span className={chip}>
+      <Avatar name={card.assignee_name} url={card.assignee_avatar_url} decorative />
+      <span className="sr-only">Assigned to </span>
+      {card.assignee_name}
+    </span>
+  )
+}
+
 function Card({ card, canRun, runTitle, onRun, moves, nudges, onEdit, onDelete, dragging, drop, onDragStart, onDragEnd }) {
   const running = card.status === 'in_progress' && card.run?.status === 'running'
   // 094 Q6: every column but Done; the text keeps its tokens, which clear 4.5:1 on raised. Q10: Run stays enabled
@@ -192,17 +209,17 @@ function Card({ card, canRun, runTitle, onRun, moves, nudges, onEdit, onDelete, 
       // 040: a space before ${, or Tailwind's scanner reads `ring-line$` and generates no ring-line
       className={`${cardLook} ${blocked ? 'bg-raised' : 'bg-surface shadow-sm'} ${card.escalated ? 'border-l-4 border-danger' : ''}`}
     >
-      {/* 132 AC16–AC19: a Plane task's first assignee at the title's end; nothing without one */}
-      <div className="flex items-start gap-2">
-        <Link id={`task-${card.id}`} to={`/tasks/${card.id}`} draggable="false" className="mr-auto font-medium">
-          {`#${card.id} ${card.title}`}
-        </Link>
-        <Avatar name={card.assignee_name} url={card.assignee_avatar_url} />
-      </div>
-      {card.module && (
-        <p>
-          <ModulePill name={card.module.name} />
-        </p>
+      {/* 145 AC1, AC2, Q1: the id on its own muted line, then the title alone as the link */}
+      <p className="text-xs text-muted">{`#${card.id}`}</p>
+      <Link id={`task-${card.id}`} to={`/tasks/${card.id}`} draggable="false" className="font-medium">
+        {card.title}
+      </Link>
+      {/* 145 AC3: the module chip, then the assignee; no row without either */}
+      {(card.module || card.assignee_name) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {card.module && <ModulePill name={card.module.name} />}
+          <Assignee card={card} />
+        </div>
       )}
       {blocked && <Blocked card={card} />}
       <StatusLine card={card} running={running} retry={runButton('Retry')} />
