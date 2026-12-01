@@ -371,11 +371,17 @@ POST /api/projects/12/plane/sync                                  (109: Settings
   #   redirects followed): GET /api/v1/workspaces/<slug>/projects/<pid>/ (its identifier), …/states/ (id → group),
   #   and …/work-items/?per_page=100 (…/issues/ when work-items/ is a 404, on older servers), following
   #   next_cursor while next_page_results is true. ponytail: 50 pages a list at most
-  # items whose state's group is backlog or unstarted are imported in ascending sequence_id (started, completed,
-  #   cancelled, and triage ones count toward nothing), each keyed on import_key plane:<slug>/<pid>/<item id> with
+  # items whose state's group is backlog, unstarted, started, or completed are imported in ascending sequence_id
+  #   (cancelled and triage ones count toward nothing), each keyed on import_key plane:<slug>/<pid>/<item id> with
   #   108's upsert: title = name, trimmed; description_md = description_stripped right-stripped, a blank line, then
   #   "Plane work item: <IDENT>-<sequence_id>" (only that line when it's empty); new, updated, and skipped as 108's;
   #   a deleted task's item is skipped from then on (130, ignored_imports)
+  # 131: state group → status: backlog, unstarted → backlog; started → in_progress; completed → done;
+  #   cancelled and triage items are not imported, nor are items whose state is unknown. Plane wins: a task with no run and no round, in any column, moves to
+  #   its item's column (the bottom, with an app event), so a hand move is undone; one with a run or a round is
+  #   skipped. done_at: entering done sets it to the item's completed_at in UTC (%Y-%m-%dT%H:%M:%SZ), else the
+  #   sync time when completed_at is missing or unparseable; a task already in done keeps it; leaving done
+  #   clears it. GitHub issues (108) and backlog.md (058) keep "any status but backlog counts as started"
   # the project is read in one transaction and the tasks are written in another: no write lock during HTTP
   # 404 {"detail":"Project #99 not found"}
   # 409 "Plane sync needs the API URL, workspace slug, project ID and API key: fill them in project Settings"

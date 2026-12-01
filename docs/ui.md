@@ -531,9 +531,12 @@ Loading, failures, times, and motion are the same on every page:
       `POST /api/projects/{id}/plane/sync`, disabled until the URL, slug, and project ID are saved
       and a key is set, and while pending. On 200 a polite live region (cleared when a sync starts)
       says `Synced Plane: <new> new, <updated> updated, <skipped> skipped` and the page reloads; a
-      refusal's detail shows as an alert in the section. Backlog and unstarted work items become
-      Backlog tasks (name, `description_stripped` plus a `Plane work item: <IDENT>-<n>` line), with
-      GitHub issues' rerun rules. With Mark done on, approving such a task sets its item to the
+      refusal's detail shows as an alert in the section.
+      Backlog and unstarted work items become Backlog tasks, started ones In progress, completed ones Done (131; name,
+      `description_stripped` plus a `Plane work item: <IDENT>-<n>` line; cancelled and triage ones
+      aren't imported). A task the factory never ran follows its item's column on every sync, so a
+      hand move on the board is undone (Plane wins); one with a run or a round is left alone. With
+      Mark done on, approving such a task sets its item to the
       project's first completed state; a failure shows on the Review page (item 5) as a warning.
     - **Move** to another workspace (`PATCH /api/projects/{id}`).
     - **Danger zone**, the last section: **Delete project** (filled `danger`) opens the

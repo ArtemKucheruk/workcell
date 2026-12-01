@@ -547,6 +547,14 @@ test('109 AC17: Plane follows GitHub issues with API URL (default https://api.pl
   expect(box('API URL').value).toBe('https://plane.example.com')
 })
 
+test('131 AC16: the Plane section says started items land in In progress, completed ones in Done, and Plane wins for never-run tasks', async () => {
+  await open(planeBoard())
+  const text = section('Plane').textContent
+  expect(text).toContain('Backlog and unstarted work items become Backlog tasks, started ones In progress, completed ones Done')
+  expect(text).toContain("a task the factory never ran follows its item's column on each sync")
+  expect(text).toContain('With Mark done in Plane, approving one sets its item')
+})
+
 test('109 AC17: a refused Plane save shows as an alert in the section and keeps what was typed', async () => {
   const detail = 'plane_api_url must be an http(s) URL like https://api.plane.so'
   const { fetch } = await open(planeBoard(), { 'PATCH /api/projects/3': [422, { detail }] })

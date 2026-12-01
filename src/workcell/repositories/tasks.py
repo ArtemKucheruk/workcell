@@ -146,11 +146,12 @@ class TasksRepo:
         return self.conn.execute("SELECT 1 FROM ignored_imports WHERE import_key = ?", (key,)).fetchone() is not None
 
     def by_import_key(self, key: str) -> sqlite3.Row | None:
-        """058 Q6: `started` is any run or round, or a status other than backlog. 108: with the title."""
+        """058 Q6: `started` is any run or round, or a status other than backlog. 108: with the title. 131 Q1: `ran`
+        is any run or round alone, Plane's rule."""
         return self.conn.execute(
-            "SELECT id, project_id, status, title, description_md, status != 'backlog'"
-            " OR EXISTS (SELECT 1 FROM runs WHERE task_id = tasks.id)"
-            " OR EXISTS (SELECT 1 FROM rounds WHERE task_id = tasks.id) AS started FROM tasks WHERE import_key = ?",
+            "SELECT id, project_id, status, title, description_md, status != 'backlog' OR ran AS started, ran"
+            " FROM (SELECT *, EXISTS (SELECT 1 FROM runs WHERE task_id = t.id)"
+            " OR EXISTS (SELECT 1 FROM rounds WHERE task_id = t.id) AS ran FROM tasks t WHERE import_key = ?)",
             (key,),
         ).fetchone()
 

@@ -101,12 +101,158 @@ def test_sync_old_server(client, project, plane):  # AC7
     assert BASE + "issues/" in [r["path"] for r in plane.requests]
 
 
-def test_sync_state_groups(client, project, plane):  # AC8
+def row(n) -> dict:
+    cols = ("id", "status", "stage", "branch", "worktree_path", "done_at", "position", "title", "updated_at")
+    return dict(zip(cols, sql(f"SELECT {', '.join(cols)} FROM tasks WHERE import_key = ?", (key(n),))[0]))
+
+
+def app_events(n) -> list[tuple]:
+    return sql("SELECT actor, from_status, to_status FROM events WHERE task_id = ? ORDER BY id", (row(n)["id"],))
+
+
+def test_sync_state_groups(client, project, plane):  # AC8; 131 AC1
+    plane.states.append({"id": "s-c", "group": "cancelled", "sequence": 7})
     plane.items = [plane_item(5, "s-u"), plane_item(2, "s-b"), plane_item(3, "s-s"), plane_item(4, "s-d"),
-                   plane_item(6, "s-t"), plane_item(7, "gone")]
-    assert synced(client, project) == {"new": 2, "updated": 0, "skipped": 0}
-    ids = sql("SELECT import_key FROM tasks ORDER BY position")
+                   plane_item(6, "s-t"), plane_item(7, "gone"), plane_item(8, "s-c")]
+    assert synced(client, project) == {"new": 4, "updated": 0, "skipped": 0}
+    assert {n: row(n)["status"] for n in (2, 3, 4, 5)} == {2: "backlog", 3: "in_progress", 4: "done", 5: "backlog"}
+    assert all((row(n)["stage"], row(n)["branch"], row(n)["worktree_path"]) == (None,) * 3 for n in (2, 3, 4, 5))
+    assert {key(6), key(7), key(8)}.isdisjoint(tasks())
+    ids = sql("SELECT import_key FROM tasks WHERE status = 'backlog' ORDER BY position")
     assert [r[0] for r in ids] == [key(2), key(5)]  # ascending sequence_id
+
+
+def test_sync_skips_non_string_group(client, project, plane):  # 131 AC1: a list or object group is skipped, no 500
+    plane.states += [{"id": "s-x", "group": ["started"], "sequence": 8}, {"id": "s-y", "group": {"g": 1}}]
+    plane.items = [plane_item(1, "s-x"), plane_item(2, "s-y"), plane_item(3, "s-s")]
+    assert synced(client, project) == {"new": 1, "updated": 0, "skipped": 0}
+    assert {key(1), key(2)}.isdisjoint(tasks()) and row(3)["status"] == "in_progress"
+
+
+def test_sync_order_per_column(client, project, plane):  # 131 AC2
+    plane.items = [plane_item(9, "s-s"), plane_item(4, "s-s"), plane_item(1)]
+    assert synced(client, project) == {"new": 3, "updated": 0, "skipped": 0}
+    assert row(4)["position"] < row(9)["position"]
+    assert row(1)["position"] == 1.0 and row(4)["position"] == 1.0  # each at the bottom of its own column
+    assert app_events(4) == app_events(9) == [("app", None, "in_progress")]
+    assert app_events(1) == [("app", None, "backlog")]
+
+
+def test_started_moves_to_in_progress(client, project, plane):  # 131 AC3
+    plane.items = [plane_item(1), plane_item(2, "s-s")]
+    synced(client, project)
+    plane.items = [plane_item(1, "s-s"), plane_item(2, "s-s")]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 1}
+    assert row(1)["status"] == "in_progress" and row(1)["position"] > row(2)["position"]
+    assert app_events(1) == [("app", None, "backlog"), ("app", "backlog", "in_progress")]
+
+
+@pytest.mark.parametrize("completed, done_at", [
+    ("2026-11-30T09:15:42.123456Z", "2026-11-30T09:15:42Z"),
+    ("2026-11-30T09:15:42+00:00", "2026-11-30T09:15:42Z"),
+    ("2026-11-30T11:15:42+02:00", "2026-11-30T09:15:42Z"),
+])
+def test_completed_moves_to_done(client, project, plane, completed, done_at):  # 131 AC4
+    plane.items = [plane_item(1)]
+    synced(client, project)
+    plane.items = [plane_item(1, "s-d") | {"completed_at": completed}]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert (row(1)["status"], row(1)["done_at"]) == ("done", done_at)
+    assert app_events(1)[-1] == ("app", "backlog", "done")
+
+
+@pytest.mark.parametrize("extra", [{}, {"completed_at": None}, {"completed_at": 5}, {"completed_at": "soon"},
+                                   {"completed_at": "0001-01-01T00:00:00+01:00"},
+                                   {"completed_at": "9999-12-31T23:59:59-01:00"}])
+def test_completed_without_time(client, project, plane, extra):  # 131 AC5
+    plane.items = [plane_item(1)]
+    synced(client, project)
+    plane.items = [plane_item(1, "s-d") | extra]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    found = row(1)
+    assert found["status"] == "done" and found["done_at"] == found["updated_at"]
+
+
+def test_new_completed_done_at(client, project, plane):  # 131 AC6
+    plane.items = [plane_item(1, "s-d") | {"completed_at": "2026-11-30T09:15:42Z"}, plane_item(2, "s-d")]
+    assert synced(client, project) == {"new": 2, "updated": 0, "skipped": 0}
+    assert row(1)["done_at"] == "2026-11-30T09:15:42Z"
+    assert row(2)["done_at"] == row(2)["updated_at"]
+
+
+@pytest.mark.parametrize("state, status", [("s-s", "in_progress"), ("s-b", "backlog"), ("s-u", "backlog")])
+def test_leaving_done_clears_done_at(client, project, plane, state, status):  # 131 AC7
+    plane.items = [plane_item(1, "s-d")]
+    synced(client, project)
+    plane.items = [plane_item(1, state)]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert (row(1)["status"], row(1)["done_at"]) == (status, None)
+    assert app_events(1)[-1] == ("app", "done", status)
+
+
+@pytest.mark.parametrize("moved", ["review", "in_progress", "done"])
+def test_plane_wins(client, project, plane, moved):  # 131 AC8
+    plane.items = [plane_item(1)]
+    synced(client, project)
+    sql("UPDATE tasks SET status = ?, stage = 'build' WHERE import_key = ?", (moved, key(1)))
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert (row(1)["status"], row(1)["stage"]) == ("backlog", None)
+    assert app_events(1)[-1] == ("app", moved, "backlog")
+
+
+@pytest.mark.parametrize("ran", ["run", "round"])
+@pytest.mark.parametrize("state", ["s-s", "s-d", "s-u", "s-b"])
+def test_ran_task_untouched(client, project, plane, ran, state):  # 131 AC9
+    plane.items = [plane_item(1)]
+    synced(client, project)
+    tid = row(1)["id"]
+    sql("UPDATE tasks SET status = 'review', stage = 'human_review' WHERE id = ?", (tid,))
+    if ran == "run":
+        sql("INSERT INTO runs (task_id, session_id, status, log_path, started_at) VALUES (?, 's', 'succeeded', 'l', ?)",
+            (tid, T))
+    else:
+        sql("INSERT INTO rounds (task_id, n, trigger, base_sha, created_at) VALUES (?, 1, 'initial', 'abc', ?)",
+            (tid, T))
+    before, events = row(1), app_events(1)
+    plane.items = [plane_item(1, state, name="Renamed") | {"completed_at": "2026-11-30T09:15:42Z"}]
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+    assert row(1) == before and app_events(1) == events
+
+
+def test_done_stays_done(client, project, plane):  # 131 AC10, Q2
+    plane.items = [plane_item(1, "s-d") | {"completed_at": "2026-11-30T09:15:42Z"}]
+    synced(client, project)
+    before = row(1)
+    plane.items = [plane_item(1, "s-d") | {"completed_at": "2026-12-01T00:00:00Z"}]
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 1}
+    assert row(1) == before
+    plane.items = [plane_item(1, "s-d", name="Renamed") | {"completed_at": "2026-12-01T00:00:00Z"}]
+    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 0}
+    assert (row(1)["title"], row(1)["done_at"]) == ("Renamed", "2026-11-30T09:15:42Z")
+
+
+def test_ignored_stays_out(client, project, plane):  # 131 AC11
+    plane.items = [plane_item(1), plane_item(2)]
+    synced(client, project)
+    delete_item(client, 1)
+    delete_item(client, 2)
+    n = count()
+    plane.items = [plane_item(1, "s-d") | {"completed_at": "2026-11-30T09:15:42Z"}, plane_item(2, "s-s")]
+    assert synced(client, project) == {"new": 0, "updated": 0, "skipped": 2}
+    assert count() == n and {key(1), key(2)}.isdisjoint(tasks())
+
+
+def test_in_progress_from_plane_renders(client, project, plane):  # 131 AC13
+    plane.items = [plane_item(1, "s-s")]
+    synced(client, project)
+    tid = row(1)["id"]
+    r = client.get(f"/api/tasks/{tid}")
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["stage"]) == ("in_progress", None)
+    r = client.get(f"/api/pages/projects/{project}")
+    assert r.status_code == 200, r.text
+    card = next(c for c in r.json()["columns"]["in_progress"] if c["id"] == tid)
+    assert (card["stage"], card["stalled"]) == (None, False)
 
 
 def test_sync_new_task(client, project, plane):  # AC9
@@ -126,12 +272,14 @@ def test_resync(client, project, plane):  # AC10
     sql("UPDATE tasks SET status = 'in_progress', stage = 'build' WHERE id = ?", (started,))
     sql("INSERT INTO events (task_id, actor, from_status, to_status, created_at) VALUES (?, 'me', 'backlog',"
         " 'in_progress', ?)", (started, T))
+    sql("INSERT INTO runs (task_id, session_id, status, log_path, started_at) VALUES (?, 's', 'running', 'l', ?)",
+        (started, T))  # 131 AC9: a run, not the status, makes it started
     before = tasks()[key(3)]
     plane.items = [plane_item(1, name="Renamed"), plane_item(2, "s-s"), plane_item(3, name="Renamed too")]
-    assert synced(client, project) == {"new": 0, "updated": 1, "skipped": 1}
+    assert synced(client, project) == {"new": 0, "updated": 2, "skipped": 1}
     assert tasks()[key(1)][0] == "Renamed"
     assert tasks()[key(3)] == before  # started: untouched
-    assert tasks()[key(2)][0] == "Item 2"  # no longer listed: left alone
+    assert tasks()[key(2)][0] == "Item 2" and tasks()[key(2)][2] == "in_progress"  # 131 AC9: started → In progress
 
 
 def delete_item(client, n):
@@ -402,6 +550,20 @@ def test_docs():  # AC21
     mvp = (root / "docs/MVP.md").read_text()
     assert "Plane sync (109) is the one outbound call" in mvp and "- Plane sync (109): project Settings'" in mvp
     assert "Approved, but Plane wasn't updated" in (root / "src/workcell/fctl.md").read_text()
+
+
+def test_docs_groups():  # 131 AC16
+    from pathlib import Path
+    root = Path(__file__).parents[2]
+    api = (root / "docs/data-model-and-api.md").read_text()
+    for text in ("started → in_progress", "completed → done", "completed_at", "Plane wins",
+                 "cancelled and triage items are not imported"):
+        assert text in api, text
+    mvp = " ".join((root / "docs/MVP.md").read_text().split())
+    assert ("imports a Plane project's backlog, unstarted, started, and completed work items into Backlog, In progress, "
+            "and Done") in mvp and "follows its item's column on each sync (Plane wins)" in mvp
+    ui = (root / "docs/ui.md").read_text()
+    assert "Backlog and unstarted work items become Backlog tasks, started ones In progress, completed ones Done (" in ui
 
 
 def test_docs_auto_sync():  # 128 AC14
