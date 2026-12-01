@@ -31,8 +31,10 @@ OPENER = urllib.request.build_opener(NoRedirect)
 class Plane:
     """Every method takes the saved API URL (no trailing `/`) and key."""
 
-    def request(self, url: str, key: str, method: str, path: str, query: dict | None = None, body=None):
-        """The JSON answer to `method path`; AC12's refusals as domain errors, a 404 as Missing."""
+    def request(self, url: str, key: str, method: str, path: str, query: dict | None = None, body=None,
+                forbidden_missing: bool = False):
+        """The JSON answer to `method path`; AC12's refusals as domain errors, a 404 as Missing. 132 AC8:
+        `forbidden_missing` makes a 403 a Missing too, for a call whose refusal only degrades the sync."""
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(url + path + (f"?{urlencode(query)}" if query else ""), data=data, method=method,
                                      headers={"X-API-Key": key, "Accept": "application/json"})
@@ -42,6 +44,8 @@ class Plane:
             with OPENER.open(req, timeout=TIMEOUT) as r:
                 status, raw = r.status, r.read()
         except urllib.error.HTTPError as e:
+            if e.code == 403 and forbidden_missing:
+                raise Missing()
             if e.code in (401, 403):
                 raise Conflict(REFUSED)
             if e.code == 404:
@@ -59,12 +63,12 @@ class Plane:
     def base(self, slug: str, project_id: str) -> str:
         return f"/api/v1/workspaces/{quote(slug, safe='')}/projects/{quote(project_id, safe='')}/"
 
-    def listed(self, url: str, key: str, path: str) -> list:
+    def listed(self, url: str, key: str, path: str, forbidden_missing: bool = False) -> list:
         """AC6: every page of a cursor-paginated list, following next_cursor while next_page_results is true. A bare
         list answer is the whole list."""
         found, query = [], {"per_page": 100}
         for _ in range(PAGES):
-            page = self.request(url, key, "GET", path, query)
+            page = self.request(url, key, "GET", path, query, forbidden_missing=forbidden_missing)
             if isinstance(page, list):
                 return page
             results = page.get("results") if isinstance(page, dict) else None
@@ -92,6 +96,14 @@ class Plane:
             return self.listed(url, key, path)
         except Missing:
             raise Failed(f"Plane answered 404 to {path}")
+
+    def members(self, url: str, key: str, slug: str, project_id: str) -> list:
+        """132 AC1, AC8, Q1: the project's members, which resolve item assignees; [] when the key may not read them
+        (403 or 404), so the sync goes on without assignees. Q2: a 401 stays a refusal."""
+        try:
+            return self.listed(url, key, self.base(slug, project_id) + "members/", forbidden_missing=True)
+        except Missing:
+            return []
 
     def items(self, url: str, key: str, slug: str, project_id: str) -> list:
         """AC6, AC7: `work-items/`, else `issues/` on servers older than the rename."""

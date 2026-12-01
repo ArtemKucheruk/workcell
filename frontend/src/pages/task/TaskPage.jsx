@@ -6,6 +6,7 @@ import { runTask, stopRun } from '../../api/runs.js'
 import { blockTask, exportUrl, setTaskModule, unblockTask } from '../../api/tasks.js'
 import { ActionButton } from '../../components/ActionButton.jsx'
 import { AgentStats, agentLabel } from '../../components/AgentStats.jsx'
+import { Avatar } from '../../components/Avatar.jsx'
 import { ModulePill, StatusPill, TaskState } from '../../components/Badge.jsx'
 import { Breadcrumbs, projectTrail } from '../../components/Breadcrumbs.jsx'
 import { Chip } from '../../components/Chip.jsx'
@@ -385,6 +386,13 @@ export function TaskPage() {
             Export <span aria-hidden="true">▾</span>
           </button>
         </div>
+        {/* 132 AC20, Q5: a Plane task's first assignee, under the title and status badges */}
+        {task.assignee_name && (
+          <p className="flex items-center gap-2">
+            Assignee: <Avatar name={task.assignee_name} url={task.assignee_avatar_url} decorative />
+            <span>{task.assignee_name}</span>
+          </p>
+        )}
         <ExportPopover id={task.id} />
         <ModuleField key={task.id} task={task} onChange={refresh} />
         {actionError && <ErrorMessage error={actionError} />}

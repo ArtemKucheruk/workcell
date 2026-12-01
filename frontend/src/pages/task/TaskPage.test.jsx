@@ -154,6 +154,19 @@ test('108 AC23: an issue_url shows an Issue #12 link beside the branch; without 
   expect(within(header()).queryByRole('link', { name: /^Issue/ })).toBeNull()
 })
 
+test('132 AC20: a task with an assignee shows Assignee: <avatar> <name>; without one there is no line', async () => {
+  const withOne = await open(taskPage({ assignee_name: 'Ana Lee', assignee_avatar_url: 'https://cdn.example/a.png' }))
+  const line = within(header()).getByText(/^Assignee:/)
+  expect(line.textContent).toBe('Assignee: Ana Lee')
+  expect(line.querySelector('[data-avatar] img').getAttribute('src')).toBe('https://cdn.example/a.png')
+  withOne.unmount()
+  const initialsOnly = await open(taskPage({ assignee_name: 'Ana Lee', assignee_avatar_url: null }))
+  expect(within(header()).getByText(/^Assignee:/).textContent).toBe('Assignee: ALAna Lee')
+  initialsOnly.unmount()
+  await open(taskPage({ assignee_name: null, assignee_avatar_url: null }))
+  expect(within(header()).queryByText(/Assignee:/)).toBeNull()
+})
+
 test('AC4: a title with markup shows as text and adds no script', async () => {
   await open(taskPage({ title: '<script>alert(1)</script>' }))
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('#12 <script>alert(1)</script>')

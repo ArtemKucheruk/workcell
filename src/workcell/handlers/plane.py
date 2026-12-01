@@ -13,7 +13,7 @@ from ..adapters.plane import Plane
 from ..domain.enums import Status
 from ..domain.errors import Conflict, DomainError, Failed, NotFound
 from ..dto.github_issues import PlaneSynced
-from ..lib.plane_item import completed_at, description, key, parse_key
+from ..lib.plane_item import assignee, completed_at, description, key, parse_key
 from ..repositories.projects import ProjectsRepo
 from ..repositories.tasks import TasksRepo
 from .factory_import import upsert
@@ -84,6 +84,9 @@ def sync(tx, plane: Plane, project_id: int, auto: bool = False) -> PlaneSynced:
     group = groups(plane.states(url, api_key, slug, pid))
     items = sorted((i for i in map(item, plane.items(url, api_key, slug, pid)) if group.get(i["state"]) in GROUPS),
                    key=lambda i: i["sequence_id"])
+    # 132 AC1: one members call per sync, after items and before the write transaction; [] on a 403/404 (AC8)
+    members = {m["id"]: m for m in plane.members(url, api_key, slug, pid)
+               if isinstance(m, dict) and isinstance(m.get("id"), str)}
     counts = {"new": 0, "updated": 0, "skipped": 0}
     with tx() as conn:
         tasks = TasksRepo(conn)
@@ -96,7 +99,7 @@ def sync(tx, plane: Plane, project_id: int, auto: bool = False) -> PlaneSynced:
             outcome = upsert(tasks, project_id, found[i["id"]], key(slug, pid, i["id"]), i["name"].strip(),
                              description(i.get("description_stripped"), identifier, i["sequence_id"]),
                              GROUPS[group[i["state"]]], now, done_at=completed_at(i.get("completed_at")) or now,
-                             follow=True)[1]
+                             follow=True, assignee=assignee(i, members, url))[1]
             counts[outcome] += 1
     return PlaneSynced(**counts)
 

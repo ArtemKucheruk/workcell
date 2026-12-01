@@ -43,6 +43,31 @@ def test_project_and_states(plane):  # AC6
     assert plane.requests[0]["path"] == BASE
 
 
+def test_members(plane):  # 132 AC1
+    plane.members = [{"id": "m-1", "display_name": "ana"}]
+    assert Plane().members(plane.url, PLANE_KEY, "acme", "p-1") == plane.members
+    assert [(r["method"], r["path"], r["key"]) for r in plane.requests] == [("GET", BASE + "members/", PLANE_KEY)]
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_members_forbidden_is_empty(plane, status):  # 132 AC8
+    plane.fail["members/"] = status
+    assert Plane().members(plane.url, PLANE_KEY, "acme", "p-1") == []
+
+
+@pytest.mark.parametrize("status, error", [(401, Conflict), (429, Conflict), (502, Failed), ("html", Failed)])
+def test_members_other_errors(plane, status, error):  # 132 AC8, Q2
+    plane.fail["members/"] = status
+    with pytest.raises(error):
+        Plane().members(plane.url, PLANE_KEY, "acme", "p-1")
+
+
+def test_forbidden_elsewhere_still_refused(plane):  # 132: request()'s 403 is unchanged for other callers
+    plane.fail["states/"] = 403
+    with pytest.raises(Conflict):
+        Plane().states(plane.url, PLANE_KEY, "acme", "p-1")
+
+
 def test_set_state_patches(plane):  # AC13
     Plane().set_state(plane.url, PLANE_KEY, "acme", "p-1", "item-7", "s-d")
     assert [(r["method"], r["path"], r["body"], r["key"]) for r in plane.requests] == [

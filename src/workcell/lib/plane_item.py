@@ -1,8 +1,10 @@
 """109: a Plane work item's `tasks.import_key` (`plane:<slug>/<project id>/<item id>`) and an imported task's
-description (docs/data-model-and-api.md §5.1); 131: its `completed_at` as a `done_at`. Pure."""
+description (docs/data-model-and-api.md §5.1); 131: its `completed_at` as a `done_at`; 132: its first assignee's
+name and avatar URL. Pure."""
 
 import re
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 KEY = re.compile(r"plane:([^/\s]+)/([^/\s]+)/([^/\s]+)")
 
@@ -37,3 +39,48 @@ def completed_at(value) -> str | None:
     except (ValueError, OverflowError):
         return None
     return found.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def avatar(value, api_url: str) -> str | None:
+    """132 AC9: an http(s) URL as-is; a `/path` against the API URL's origin (its own path dropped); anything else
+    (`javascript:`, `data:`, `//host`, `ftp:`, a bare `x.png`, a non-string) None. The browser hotlinks it."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = value.strip()
+    try:
+        parts, origin = urlsplit(value), urlsplit(api_url)
+    except ValueError:
+        return None
+    if parts.scheme.lower() in ("http", "https") and parts.netloc:
+        return value
+    if (not parts.scheme and value.startswith("/") and not value.startswith("//")
+            and origin.scheme.lower() in ("http", "https") and origin.netloc):
+        return f"{origin.scheme}://{origin.netloc}{value}"
+    return None
+
+
+def member_name(member: dict) -> str | None:
+    """132 AC3, AC13: `display_name`, else first + last name, stripped; None when both are blank. Never the email."""
+    shown = member.get("display_name")
+    if isinstance(shown, str) and shown.strip():
+        return shown.strip()
+    parts = [member.get(k) for k in ("first_name", "last_name")]
+    return " ".join(p.strip() for p in parts if isinstance(p, str) and p.strip()) or None
+
+
+def assignee(item: dict, members: dict[str, dict], api_url: str) -> tuple[str | None, str | None]:
+    """132 AC2–AC6, AC9: (name, avatar URL) of the item's first assignee: an id, or (AC5) a member object, looked up
+    in `members` by id, else the object's own fields. (None, None) with no assignee, an unknown id, or no name."""
+    found = item.get("assignees")
+    if not isinstance(found, list) or not found:
+        return None, None
+    first = found[0]
+    if isinstance(first, dict):
+        member = (members.get(first["id"]) if isinstance(first.get("id"), str) else None) or first
+    else:
+        member = members.get(first) if isinstance(first, str) else None
+    name = member_name(member) if isinstance(member, dict) else None
+    if name is None:
+        return None, None
+    url = member.get("avatar_url")
+    return name, avatar(url if isinstance(url, str) and url else member.get("avatar"), api_url)

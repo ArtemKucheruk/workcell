@@ -441,6 +441,8 @@ def board(projects: ProjectsRepo, tasks: TasksRepo, rounds: RoundsRepo, reviews:
         columns[t["status"]].append(t | {"position": row["position"], "branch": row["branch"],
                                          "description_md": row["description_md"],
                                          "imported_from": imported_from(row["import_key"]),
+                                         "assignee_name": row["assignee_name"],  # 132 AC15
+                                         "assignee_avatar_url": row["assignee_avatar_url"],
                                          "started_at": t["run"] and started[t["run"]["id"]]})
     factory = factory_state(git, project["path"], project["default_branch"])
     active, cap = len(runs.running_ids()), settings.max_concurrent_runs()

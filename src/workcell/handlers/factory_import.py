@@ -338,7 +338,8 @@ def put_line(tasks: TasksRepo, project_id: int, task, line: dict, now: str) -> i
 
 
 def upsert(tasks: TasksRepo, project_id: int, task, key: str, title: str | None, description_md: str, status: str,
-           now: str, *, done_at: str | None = None, follow: bool = False) -> tuple[int | None, str]:
+           now: str, *, done_at: str | None = None, follow: bool = False,
+           assignee: tuple[str | None, str | None] | None = None) -> tuple[int | None, str]:
     """058 Q4–Q6, shared with 108's GitHub issues sync (AC21): `task` is by_import_key(`key`)'s row, or None. A new
     task goes to the bottom of its column with one `app` event. One the app hasn't started gets `title` (None keeps
     the stored one) and description_md, each only when it differs, without an event or a move; a new status sends
@@ -346,7 +347,9 @@ def upsert(tasks: TasksRepo, project_id: int, task, key: str, title: str | None,
     `skipped`). 130: a key whose task was deleted (ignored_imports) writes nothing: (None, `skipped`).
     131 Q1: `follow` (Plane) judges started by a run or a round alone (`ran`), so a never-run task in any column
     follows `status`. 131 Q2: a task inserted into, or moved into, `done` gets `done_at`; moving out clears it; a
-    task already in `done` keeps its own. backlog.md passes none, so its done_at stays NULL (058 Q4)."""
+    task already in `done` keeps its own. backlog.md passes none, so its done_at stays NULL (058 Q4).
+    132 AC7, AC11, AC12: `assignee` (Plane only) is (name, avatar URL), written like the title, counted as `updated`
+    without an event; None (GitHub, factory/) leaves the stored one."""
     if task is None and tasks.ignored(key):
         return None, "skipped"
     stamp = done_at if status == Status.DONE else None
@@ -354,7 +357,8 @@ def upsert(tasks: TasksRepo, project_id: int, task, key: str, title: str | None,
         task_id = tasks.put_imported(None, {
             "project_id": project_id, "import_key": key, "title": title, "description_md": description_md,
             "spec_md": None, "status": status, "stage": None, "position": tasks.bottom_position(project_id, status),
-            "branch": None, "created_at": now, "updated_at": now, "done_at": stamp})
+            "branch": None, "created_at": now, "updated_at": now, "done_at": stamp,
+            "assignee_name": assignee and assignee[0], "assignee_avatar_url": assignee and assignee[1]})
         tasks.add_event(task_id, "app", None, status, None, now)
         return task_id, "new"
     if task["ran"] if follow else task["started"]:
@@ -366,7 +370,10 @@ def upsert(tasks: TasksRepo, project_id: int, task, key: str, title: str | None,
     if task["status"] != status:
         tasks.move(task["id"], status, None, stamp, now, tasks.bottom_position(project_id, status))
         tasks.add_event(task["id"], "app", task["status"], status, None, now)
-    changed = retitle is not None or redescribe is not None or task["status"] != status
+    reassign = assignee is not None and tuple(assignee) != (task["assignee_name"], task["assignee_avatar_url"])
+    if reassign:
+        tasks.set_assignee(task["id"], *assignee, now)
+    changed = retitle is not None or redescribe is not None or task["status"] != status or reassign
     return task["id"], "updated" if changed else "skipped"
 
 

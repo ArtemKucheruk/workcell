@@ -1352,6 +1352,7 @@ def test_board_card(client, project):  # AC9
         "blocked": False, "blocked_by": [], "blocks": [],  # 094 AC15
         "module": None,  # 112 AC14
         "imported_from": None,  # 130 AC11
+        "assignee_name": None, "assignee_avatar_url": None,  # 132 AC15
     }
     assert [found[bare][k] for k in ("round", "verdicts", "additions", "deletions", "run", "started_at")] == [None] * 6
 
@@ -1591,6 +1592,7 @@ def test_task(client, project):  # AC13
         "stage": "human_review", "branch": "factory/1-t", "worktree_path": "/code/api/.claude/worktrees/12-x",
         "description_md": "Max **5**", "description_html": "<p>Max <strong>5</strong></p>\n",
         "spec_md": "## Goal", "spec_html": "<h2>Goal</h2>\n", "issue_url": None, "module": None,  # 108 AC22, 112 AC14
+        "assignee_name": None, "assignee_avatar_url": None,  # 132 AC15
     }
     assert (page["can_run"], page["hint"]) == (True, None)
     task = api(client, f"/api/pages/tasks/{bare}")["task"]
@@ -2298,7 +2300,7 @@ def test_unknown_ids_json_404(client, url, detail):  # AC27
 def test_task_workspace(client):  # 047 BE1
     task, _ = task_in_work(client)
     found = api(client, f"/api/pages/tasks/{task}")["task"]
-    assert set(found) == TASK_KEYS | {"issue_url"}  # 108 AC22
+    assert set(found) == TASK_KEYS | {"issue_url", "assignee_name", "assignee_avatar_url"}  # 108 AC22, 132 AC15
     assert (found["workspace_id"], found["workspace"]) == (ws_id("work"), "work")
 
 
