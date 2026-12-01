@@ -395,6 +395,13 @@ POST /api/projects/12/plane/sync                                  (109: Settings
   #   members/ isn't a refusal: the sync goes on and every synced task's assignee is NULL. Any other members error
   #   (401, 429, 5xx, unreachable, a non-list answer) refuses the sync as below. GitHub issues and factory/ never
   #   write the assignee
+  # 143: after members, one GET …/labels/ (the project's labels, id → name) names each item's `labels` (ids, or
+  #   {id, name} objects). tasks.module_id = the project's module whose name matches one of them, trimmed and
+  #   case-insensitive; the lowest module id on several matches; no match → NULL. Written by the title's rule:
+  #   only on a task with no run and no round (Plane wins, even over a module set by hand), cleared when no label
+  #   matches, a module-only change counts as updated with no event. A 403 or 404 on labels/ isn't a refusal: the
+  #   sync goes on, new tasks get no module, and every existing task keeps its module_id. Any other labels error
+  #   refuses the sync as below. Sync never creates, renames, or deletes modules
   # the project is read in one transaction and the tasks are written in another: no write lock during HTTP
   # 404 {"detail":"Project #99 not found"}
   # 409 "Plane sync needs the API URL, workspace slug, project ID and API key: fill them in project Settings"

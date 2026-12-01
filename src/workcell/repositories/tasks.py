@@ -152,10 +152,10 @@ class TasksRepo:
 
     def by_import_key(self, key: str) -> sqlite3.Row | None:
         """058 Q6: `started` is any run or round, or a status other than backlog. 108: with the title. 131 Q1: `ran`
-        is any run or round alone, Plane's rule. 132: with the assignee."""
+        is any run or round alone, Plane's rule. 132: with the assignee. 143: with the module."""
         return self.conn.execute(
             "SELECT id, project_id, status, title, description_md, status != 'backlog' OR ran AS started, ran,"
-            " assignee_name, assignee_avatar_url"
+            " assignee_name, assignee_avatar_url, module_id"
             " FROM (SELECT *, EXISTS (SELECT 1 FROM runs WHERE task_id = t.id)"
             " OR EXISTS (SELECT 1 FROM rounds WHERE task_id = t.id) AS ran FROM tasks t WHERE import_key = ?)",
             (key,),
@@ -166,14 +166,15 @@ class TasksRepo:
         the stored one. `row`: project_id, import_key, title, description_md, spec_md, status, stage, position,
         branch, created_at, updated_at, done_at, and optionally pr_url (093 AC2), which a rerun only ever sets, so a
         PR opened from the app stays. 132: a new task may also take assignee_name and assignee_avatar_url (Plane);
-        a rerun never touches them."""
-        row = {"pr_url": None, "assignee_name": None, "assignee_avatar_url": None} | row
+        a rerun never touches them. 143: nor module_id, which a new Plane task may take."""
+        row = {"pr_url": None, "assignee_name": None, "assignee_avatar_url": None, "module_id": None} | row
         if task_id is None:
             return self.conn.execute(
                 "INSERT INTO tasks (project_id, import_key, title, description_md, spec_md, status, stage, position,"
-                " branch, created_at, updated_at, done_at, pr_url, assignee_name, assignee_avatar_url) VALUES"
-                " (:project_id, :import_key, :title, :description_md, :spec_md, :status, :stage, :position, :branch,"
-                " :created_at, :updated_at, :done_at, :pr_url, :assignee_name, :assignee_avatar_url)",
+                " branch, created_at, updated_at, done_at, pr_url, assignee_name, assignee_avatar_url, module_id)"
+                " VALUES (:project_id, :import_key, :title, :description_md, :spec_md, :status, :stage, :position,"
+                " :branch, :created_at, :updated_at, :done_at, :pr_url, :assignee_name, :assignee_avatar_url,"
+                " :module_id)",
                 row,
             ).lastrowid
         self.conn.execute(
