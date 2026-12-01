@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from conftest import ORIGINAL_PATH, commit, git, sql, write, wt_calls
+from conftest import ORIGINAL_PATH, PLANE_KEY, commit, git, plane_item, sql, write, wt_calls
 
 from workcell.adapters import git as git_adapter
 from workcell.adapters.claude import SubprocessClaude
@@ -612,6 +612,37 @@ def test_run_next_empty_or_unknown(client, project, fake):  # AC26
     assert (r.status_code, r.json()) == (404, {"detail": "backlog is empty"})
     assert client.post("/api/projects/999/run-next", headers=H).status_code == 404
     assert no_runs()
+
+
+@pytest.fixture
+def from_plane(client, project, plane):
+    """131: an in_progress task imported from a started Plane item: no stage, no run, no worktree."""
+    r = client.patch(f"/api/projects/{project}", headers=H, json={
+        "plane_api_url": plane.url, "plane_workspace": "acme", "plane_project_id": "p-1", "plane_api_key": PLANE_KEY})
+    assert r.status_code == 200, r.text
+    plane.items = [plane_item(1, "s-s")]
+    r = client.post(f"/api/projects/{project}/plane/sync", headers=H, json={})
+    assert r.status_code == 200, r.text
+    return sql("SELECT id FROM tasks WHERE import_key = 'plane:acme/p-1/item-1'")[0][0]
+
+
+def test_run_next_skips_plane_in_progress(client, project, from_plane, fake):  # 131 AC14
+    r = client.post(f"/api/projects/{project}/run-next", headers=H)
+    assert (r.status_code, r.json()) == (404, {"detail": "backlog is empty"})
+    assert no_runs()
+
+
+def test_run_plane_in_progress(client, project, from_plane, plane, fake):  # 131 AC15, Q4
+    before = events(from_plane)
+    started(client, from_plane)
+    row = task_row(from_plane)
+    assert (row["status"], row["stage"]) == ("in_progress", None)
+    assert events(from_plane) == before
+    assert fake.recorded("run")["argv"][1] == f"/factory {from_plane}"
+    plane.items = [plane_item(1, "s-b")]
+    r = client.post(f"/api/projects/{project}/plane/sync", headers=H, json={})
+    assert (r.status_code, r.json()["skipped"]) == (200, 1)
+    assert task_row(from_plane)["status"] == "in_progress"
 
 
 def test_run_next_legacy(client, legacy, fake):  # 059 BE7

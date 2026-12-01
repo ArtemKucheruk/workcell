@@ -338,29 +338,33 @@ def put_line(tasks: TasksRepo, project_id: int, task, line: dict, now: str) -> i
 
 
 def upsert(tasks: TasksRepo, project_id: int, task, key: str, title: str | None, description_md: str, status: str,
-           now: str) -> tuple[int | None, str]:
+           now: str, *, done_at: str | None = None, follow: bool = False) -> tuple[int | None, str]:
     """058 Q4–Q6, shared with 108's GitHub issues sync (AC21): `task` is by_import_key(`key`)'s row, or None. A new
     task goes to the bottom of its column with one `app` event. One the app hasn't started gets `title` (None keeps
     the stored one) and description_md, each only when it differs, without an event or a move; a new status sends
     it to the bottom of that column with an event. A started task is left alone. (task id, `new`, `updated`, or
-    `skipped`). 130: a key whose task was deleted (ignored_imports) writes nothing: (None, `skipped`)."""
+    `skipped`). 130: a key whose task was deleted (ignored_imports) writes nothing: (None, `skipped`).
+    131 Q1: `follow` (Plane) judges started by a run or a round alone (`ran`), so a never-run task in any column
+    follows `status`. 131 Q2: a task inserted into, or moved into, `done` gets `done_at`; moving out clears it; a
+    task already in `done` keeps its own. backlog.md passes none, so its done_at stays NULL (058 Q4)."""
     if task is None and tasks.ignored(key):
         return None, "skipped"
+    stamp = done_at if status == Status.DONE else None
     if task is None:
         task_id = tasks.put_imported(None, {
             "project_id": project_id, "import_key": key, "title": title, "description_md": description_md,
             "spec_md": None, "status": status, "stage": None, "position": tasks.bottom_position(project_id, status),
-            "branch": None, "created_at": now, "updated_at": now, "done_at": None})
+            "branch": None, "created_at": now, "updated_at": now, "done_at": stamp})
         tasks.add_event(task_id, "app", None, status, None, now)
         return task_id, "new"
-    if task["started"]:
+    if task["ran"] if follow else task["started"]:
         return task["id"], "skipped"
     retitle = title if title is not None and title != task["title"] else None
     redescribe = description_md if description_md != task["description_md"] else None
     if retitle is not None or redescribe is not None:
         tasks.edit(task["id"], retitle, redescribe, now)
     if task["status"] != status:
-        tasks.move(task["id"], status, None, None, now, tasks.bottom_position(project_id, status))
+        tasks.move(task["id"], status, None, stamp, now, tasks.bottom_position(project_id, status))
         tasks.add_event(task["id"], "app", task["status"], status, None, now)
     changed = retitle is not None or redescribe is not None or task["status"] != status
     return task["id"], "updated" if changed else "skipped"

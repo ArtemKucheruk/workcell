@@ -1,7 +1,10 @@
 """109: Plane sync, `POST /api/projects/{id}/plane/sync`, and approve's mark done (docs/data-model-and-api.md §6.1,
-docs/MVP.md §4.5). The project's backlog and unstarted work items become Backlog tasks keyed on `tasks.import_key`
-`plane:<slug>/<project id>/<item id>`, through #108's upsert. AC11: the project is read in one transaction and the
-tasks are written in another, so no SQLite write lock waits on Plane. No detail here names the API key."""
+docs/MVP.md §4.5). The project's work items become tasks keyed on `tasks.import_key`
+`plane:<slug>/<project id>/<item id>`, through #108's upsert. 131: backlog and unstarted items go to Backlog,
+started ones to In progress, completed ones to Done (done_at = `completed_at` in UTC, else the sync time); cancelled
+and triage are skipped. Plane wins: a task with no run and no round follows its item's column on every sync. AC11:
+the project is read in one transaction and the tasks are written in another, so no SQLite write lock waits on Plane.
+No detail here names the API key."""
 
 import threading
 import time
@@ -10,12 +13,14 @@ from ..adapters.plane import Plane
 from ..domain.enums import Status
 from ..domain.errors import Conflict, DomainError, Failed, NotFound
 from ..dto.github_issues import PlaneSynced
-from ..lib.plane_item import description, key, parse_key
+from ..lib.plane_item import completed_at, description, key, parse_key
 from ..repositories.projects import ProjectsRepo
 from ..repositories.tasks import TasksRepo
 from .factory_import import upsert
 
-GROUPS = ("backlog", "unstarted")  # AC8, Q8: not triage
+# AC8, Q8: not triage; 131: nor cancelled. State group → board column.
+GROUPS = {"backlog": Status.BACKLOG, "unstarted": Status.BACKLOG, "started": Status.IN_PROGRESS,
+          "completed": Status.DONE}
 # 128 Q1: the board's auto sync pulls a project at most once per WINDOW seconds. In memory, keyed by project id,
 # so a backend restart allows one immediate pull. ponytail: one process; several workers would each keep a LAST.
 WINDOW = 30
@@ -48,8 +53,9 @@ def item(found) -> dict:
 
 
 def groups(states: list) -> dict[str, str]:
-    """state id → group."""
-    return {s["id"]: s.get("group") for s in states if isinstance(s, dict) and isinstance(s.get("id"), str)}
+    """state id → group. 131: only string groups, so a list or object group is skipped rather than hashed."""
+    return {s["id"]: s["group"] for s in states
+            if isinstance(s, dict) and isinstance(s.get("id"), str) and isinstance(s.get("group"), str)}
 
 
 def claim(project_id: int, auto: bool) -> bool:
@@ -89,7 +95,8 @@ def sync(tx, plane: Plane, project_id: int, auto: bool = False) -> PlaneSynced:
         for i in items:
             outcome = upsert(tasks, project_id, found[i["id"]], key(slug, pid, i["id"]), i["name"].strip(),
                              description(i.get("description_stripped"), identifier, i["sequence_id"]),
-                             Status.BACKLOG, now)[1]
+                             GROUPS[group[i["state"]]], now, done_at=completed_at(i.get("completed_at")) or now,
+                             follow=True)[1]
             counts[outcome] += 1
     return PlaneSynced(**counts)
 

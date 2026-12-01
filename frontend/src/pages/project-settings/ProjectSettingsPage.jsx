@@ -455,8 +455,9 @@ function Plane({ project, onSynced }) {
   return (
     <>
       <p className={muted}>
-        Backlog and unstarted work items of a Plane project as Backlog tasks; with Mark done in Plane, approving one sets
-        its item to the project&apos;s first completed state.
+        Backlog and unstarted work items become Backlog tasks, started ones In progress, completed ones Done; a task the
+        factory never ran follows its item&apos;s column on each sync. With Mark done in Plane, approving one sets its
+        item to the project&apos;s first completed state.
       </p>
       <PlaneForm project={project} onSaved={onSynced} />
       <div className="flex flex-wrap items-center gap-3">
