@@ -795,8 +795,13 @@ skips the throttle and also restarts the backend's 30 s window, then refetches t
 `Board reloaded`. A refusal (409/500) shows its detail in the board's alert, not the muted `Plane:` line, and the
 board is still refetched. While the pull is in flight the button is disabled and busy (its spinner holds still
 under prefers-reduced-motion).
+
+Download audit (144): a `[Download audit ▾]` button in the header opens a native `popover="auto"` menu, as the
+card's Move menu, of four plain links, `Last day`, `Last 3 days`, `Last 7 days`, `Last 30 days`, each with the
+`download` attribute and pointing at `GET /api/projects/{id}/audit?days=1|3|7|30` (§6.1). A link is a GET, so it
+needs no `X-Requested-By`; `frontend/server.js` proxies `/api/` from :3000. The browser saves the Markdown report.
 ```
-api-server · personal              Factory: ready ✓   [+ New task]  [Run next ▶]
+api-server · personal              Factory: ready ✓   [+ New task]  [Run next ▶]  [Download audit ▾]
 Filter by #id or title   Module
 [login               ]   [All modules ▾]                                                                [↻]
                                                   ← ?q=login&module=<id|none>; Module only with modules

@@ -776,3 +776,56 @@ def test_connect_rerun_keeps_context(client):  # 033 AC12
     put_context(client, pid, {"context_md": "# Stack\n"})
     connect(client, name="api2")
     assert stored_context(pid) == "# Stack\n"
+
+
+# --- 144: the work-done audit ---------------------------------------------------------------------------------------
+
+DAYS_DETAIL = "days must be one of 1, 3, 7, 30"
+
+
+def audit(client, pid, query="?days=7"):
+    return client.get(f"/api/projects/{pid}/audit{query}")
+
+
+@pytest.mark.parametrize("query", ["?days=2", "?days=x", "", "?days=", "?days=07"])
+def test_audit_bad_days(client, query):  # 144 AC4, Q1
+    r = audit(client, connect(client)["id"], query)
+    assert r.status_code == 422
+    assert r.json()["detail"] == DAYS_DETAIL
+
+
+def test_audit_unknown_project(client):  # 144 AC5
+    r = audit(client, 999)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Project #999 not found"
+
+
+def test_audit_headers(client):  # 144 AC6
+    pid = connect(client, name="My App/v2")["id"]
+    today = sql("SELECT strftime('%Y-%m-%d', 'now')")[0][0]
+    r = audit(client, pid)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert r.headers["content-disposition"] == f'attachment; filename="My-App-v2-audit-7d-{today}.md"'
+
+
+def test_audit_body(client):  # 144 AC7, AC8, AC9
+    pid = connect(client, name="workcell")["id"]
+    module = sql("INSERT INTO modules (project_id, name, created_at) VALUES (?, 'feature', '2026-01-01T00:00:00Z')"
+                 " RETURNING id", (pid,))[0][0]
+    done_at = sql("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours')")[0][0]
+    for title, module_id, pr in (("Rate-limit\nlogin", module, "https://github.com/me/w/pull/71"), ("Other", None, None)):
+        sql("INSERT INTO tasks (project_id, title, status, position, done_at, pr_url, module_id, created_at, updated_at)"
+            " VALUES (?, ?, 'done', 1, ?, ?, ?, ?, ?)", (pid, title, done_at, pr, module_id, done_at, done_at))
+    start, today = sql("SELECT strftime('%Y-%m-%d', 'now', '-7 days'), strftime('%Y-%m-%d', 'now')")[0]
+    ids = [r[0] for r in sql("SELECT id FROM tasks WHERE project_id = ? AND title != ? ORDER BY id", (pid, SETUP))]
+    assert audit(client, pid).text == (
+        f"# workcell: work done in the last 7 days\n{start} → {today} · 2 closed: 1 feature, 1 no module\n\n"
+        f"## feature (1)\n- #{ids[0]} Rate-limit login · done {done_at[:10]} · PR https://github.com/me/w/pull/71\n\n"
+        f"## No module (1)\n- #{ids[1]} Other · done {done_at[:10]}\n"
+    )
+
+
+def test_audit_empty(client):  # 144 AC11
+    pid = connect(client, name="workcell")["id"]
+    assert audit(client, pid, "?days=1").text == "# workcell: work done in the last 1 day\nNo tasks closed in the last 1 day.\n"
