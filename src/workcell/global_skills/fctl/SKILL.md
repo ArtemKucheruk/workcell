@@ -57,6 +57,12 @@ for t in json.load(sys.stdin):
         blocked = " (blocked by %s)" % waits if t["blocked"] else ""
         print("#%s %s %s %s%s" % (t["id"], t["status"], t["stage"] or "", t["title"], blocked))'
 
+# a project's modules (the tags new tasks get), one per line: name, then its description's first line
+curl -s "$U/api/projects/<project-id>/modules" | python3 -c '
+import json, sys
+for m in json.load(sys.stdin)["modules"]:
+    print(m["name"], ((m["description_md"] or "").strip().splitlines() or [""])[0])'
+
 fctl show 12                    # one task in full
 fctl round 12                   # its latest round's verdicts
 ```
@@ -121,7 +127,7 @@ sections it relies on, scope, out of scope, and how it should be tested. The spe
 into a spec.
 
 ```sh
-fctl task add "Rate-limit login endpoint" --description - <<'EOF'
+fctl task add "Rate-limit login endpoint" --module backend --description - <<'EOF'
 ## Goal
 Max 5 failed logins per minute per IP; the 6th gets 429.
 
@@ -135,6 +141,12 @@ EOF
 # Added #12 to api-server → http://127.0.0.1:4545/projects/3
 ```
 
+- `--module backend`: modules tag tasks (e.g. `feature`, `bug`, `frontend`). When the project has
+  modules (the listing under "Find your bearings"), every new task gets `--module`. Pick the module
+  whose name and description fit the task; a module the user names wins. When none fits, ask the
+  user which one to use, or to create one on the Modules page (`/projects/{id}/modules`), before
+  adding. A project with no modules gets no flag. A wrong name is refused with `no module … in
+  <project>; known: …`: pick from that list.
 - `--blocked-by 12,14`: it waits on those tasks (same project, comma-separated, no spaces).
 - `--run`: also start a run on it. Only when the user asked to start it.
 - Never also add it to `factory/backlog.md`: that would make a second copy.
@@ -144,23 +156,22 @@ EOF
 For `/fctl add task <idea>`: turn the idea into one or more tasks, each small enough for one run.
 Splitting here is cheaper than a builder context that grows past 300K tokens.
 
-1. **Read.** Read the idea, run `fctl context`, and list the project's open tasks (the listing under
-   "Find your bearings"). Skip what a task already covers; note tasks the new ones should wait on.
+1. **Read.** Read the idea, run `fctl context`, and list the project's open tasks and its modules
+   (the listings under "Find your bearings"). Skip what a task already covers; note tasks the new ones should wait on.
 2. **Look narrowly.** Budget about 10 tool calls: Grep the docs and code the idea touches, only
    enough to name each piece's files and doc sections. This is intake, not spec-writing.
 3. **Size.** One task is one deliverable that can be reviewed and merged on its own with the suite
    green: about ≤8 files and ≤10 acceptance criteria. Split along natural seams: schema/API before
    UI, a backend refusal before the page that shows it. A small idea stays one task; don't split
    for its own sake.
-4. **Plan.** Show each task: title, one-line goal, main files, and what it waits on. Ask the user to
+4. **Plan.** Show each task: title, its module, one-line goal, main files, and what it waits on. Ask the user to
    confirm or adjust, and add nothing until they confirm. A one-task plan needs just that one
    confirmation.
-5. **Add** them in dependency order with `fctl task add "<title>" --description -` (heredoc as in
-   "Add a task"). Read each new id from the `Added #N …` line and pass it to later tasks'
+5. **Add** them in dependency order with `fctl task add "<title>" --module <name> --description -`
+   (heredoc as in "Add a task"; `--module` by the rule there). Read each new id from the `Added #N …` line and pass it to later tasks'
    `--blocked-by`, with any existing tasks they wait on. Each description follows the "Add a task"
    template (Goal, the docs/§ it relies on, Scope, Out of scope, Testing), plus the line
-   `Part k of n: <idea>; after #x` so the spec-writer knows its boundaries. Pass `--module` only if
-   the user names one.
+   `Part k of n: <idea>; after #x` so the spec-writer knows its boundaries.
 6. **Report** the ids and their links (the page path on `http://127.0.0.1:3000`). Never pass
    `--run` unless the user asked.
 
@@ -305,7 +316,7 @@ With Docker (`docker compose up`), the backend is already on `127.0.0.1:4545`; d
 | `fctl round <id>` | | latest round's four verdicts, `(k/4)` |
 | `fctl context` / `fctl context set` | set: context | needs the repo |
 | `fctl connect --workspace W [--test-cmd C]` | | needs the repo |
-| `fctl task add "title" [--description TEXT\|-] [--blocked-by IDS] [--run]` | with `-`: description | needs the repo |
+| `fctl task add "title" [--description TEXT\|-] [--blocked-by IDS] [--module NAME] [--run]` | with `-`: description | needs the repo |
 | `fctl task block\|unblock <id> --by <id>` | | |
 | `fctl run <id> [--account <id\|email>]` / `fctl run next [--module <name>]` | | `next` needs the repo |
 | `fctl rework <id> "note"` / `fctl approve <id>` | | task must be in `review` |

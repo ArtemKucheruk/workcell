@@ -254,6 +254,38 @@ def test_workflow_commands_documented():  # 121 AC21, AC22: the parser, fctl.md,
     assert "fctl workflow set 7 --graph - < .fctl/graph.json" in section("workflow set")
 
 
+def skill_sections() -> dict[str, str]:
+    """142: the bundled skill split on its ##/### headings; heading lines inside ``` fences
+    (the "Add a task" heredoc's `## Goal`) are body text."""
+    out, name, fenced = {}, "", False
+    for line in (REPO / "src" / "workcell" / "global_skills" / "fctl" / "SKILL.md").read_text().splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        m = None if fenced else re.match(r"#{2,3} (.+)", line)
+        if m:
+            name = m.group(1)
+        out[name] = out.get(name, "") + line + "\n"
+    return out
+
+
+def test_skill_task_add_module():  # 142 AC1–AC7
+    s = skill_sections()
+    skill = "".join(s.values())
+    bearings, add = s["Find your bearings"], s["Add a task"]
+    assert "$U/api/projects/<project-id>/modules" in bearings and "description_md" in bearings  # AC1
+    assert any(l.startswith("fctl task add") and "--module backend" in l for l in add.splitlines())  # AC2
+    assert "every new task gets `--module`" in add and "Modules page" in add  # AC3
+    assert add.count("every new task gets") == 1 and "every new task gets" not in skill.replace(add, "")
+    steps = re.split(r"\n(?=\d\. \*\*)", s["Add tasks from an idea"])
+    step = {p[0]: p for p in steps if p[:1].isdigit()}
+    assert "modules" in step["1"]  # AC4
+    assert "module" in step["4"]  # AC5
+    assert '`fctl task add "<title>" --module <name> --description -`' in step["5"]  # AC6
+    assert "only if the user names one" not in skill
+    row = next(l for l in s["Commands"].splitlines() if l.startswith('| `fctl task add "title"'))
+    assert "[--blocked-by IDS] [--module NAME] [--run]" in row  # AC7
+
+
 def test_seed_section_and_home():  # 038 AC37; the parametrized tests above check its labels and sh example
     assert "seed" in COMMANDS
     assert "fctl seed" in section("seed")
